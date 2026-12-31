@@ -26,10 +26,16 @@ backup: Android only accepts updates signed by the same key.
 ```powershell
 $env:JAVA_HOME = 'D:\learnharness\tools\jdk\jdk-17'
 $env:ANDROID_HOME = 'D:\learnharness\tools\android-sdk'
+$env:Path = "$env:JAVA_HOME\bin;D:\learnharness\tools\gradle\gradle-8.11.1\bin;$env:Path"
+gradle.bat assembleRelease --no-daemon
 .\gradlew.bat assembleRelease --no-daemon
 ```
 
-The APK is written to `app/build/outputs/apk/release/app-release.apk`.
+Either Gradle command produces the same APK at
+`app/build/outputs/apk/release/app-release.apk`. On this machine the wrapper's
+first download can fail behind the local TLS proxy (JDK trust store does not
+contain that proxy CA), so the already extracted Gradle 8.11.1 is the reliable
+choice. The wrapper remains committed for machines with normal TLS access.
 
 ## Runtime behavior
 
