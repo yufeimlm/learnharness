@@ -1,5 +1,20 @@
 import type { LhMessage, PluginSubmission, PluginSubmissionContext, PluginSubmissionInterceptor, PluginSubmissionTarget } from "../src/core/index.ts";
 import { copyPluginSubmissionHistory, copyPluginSubmissionTarget, preparePluginSubmission } from "../src/core/index.ts";
+import { createTranslator, type Translate } from "../lib/i18n/index.ts";
+
+const englishT = createTranslator("en");
+const PREPARE_WRAPPED = Symbol.for("learnharness.submissionPrepareWrapped");
+function markPrepareWrapped<T extends Error>(error: T): T {
+	(error as unknown as Record<PropertyKey, unknown>)[PREPARE_WRAPPED] = true;
+	return error;
+}
+function isPrepareWrapped(error: unknown): boolean {
+	return typeof error === "object" && error !== null
+		&& (error as unknown as Record<PropertyKey, unknown>)[PREPARE_WRAPPED] === true;
+}
+function hasKeptNotice(message: string, t: Translate): boolean {
+	return message.includes("Your input has been kept.") || message.includes(t("learning.submission.keptNotice"));
+}
 
 /** Captured registration identity, not just an interceptor ID. */
 export interface SubmissionInterceptorRegistration {
@@ -77,7 +92,7 @@ export class SubmissionAttempt {
 		const result = await abortable(callback(), this.signal);
 		this.check(); return result;
 	}
-	async prepare(input: PluginSubmission, messages: readonly LhMessage[]): Promise<PluginSubmission | null> {
+	async prepare(input: PluginSubmission, messages: readonly LhMessage[], t: Translate = englishT): Promise<PluginSubmission | null> {
 		this.check();
 		let result = preparePluginSubmission(input, this.target);
 		const history = this.registrations.length ? copyPluginSubmissionHistory(messages) : [];
@@ -98,19 +113,27 @@ export class SubmissionAttempt {
 				open = false;
 				if (this.signal.aborted || !owner.isCurrent() || !this.current()) { this.cancel(); throw aborted(); }
 				owner.report(error); this.cancel();
-				throw new Error(`Could not prepare submission (${owner.pluginName}): ${error instanceof Error ? error.message : String(error)}. Your input has been kept.`);
+				const message = error instanceof Error ? error.message : String(error);
+				const wrapped = new Error(hasKeptNotice(message, t)
+					? t("learning.submission.prepareFailed", { pluginName: owner.pluginName, message })
+					: t("learning.submission.prepareFailedKept", { pluginName: owner.pluginName, message }));
+				throw markPrepareWrapped(wrapped);
 			}
 		}
 		this.check(); return result;
 	}
-	preparationFailure(error: unknown): Error {
+	preparationFailure(error: unknown, t: Translate = englishT): Error {
 		const message = error instanceof Error ? error.message : String(error);
-		if (message.startsWith("Could not prepare submission (")) return error as Error;
+		if (isPrepareWrapped(error)) return error as Error;
 		if (this.lastOwner) {
 			this.lastOwner.report(error);
-			return new Error(`Could not prepare submission (${this.lastOwner.pluginName}): ${message}. Your input has been kept.`);
+			const wrapped = new Error(hasKeptNotice(message, t)
+				? t("learning.submission.prepareFailed", { pluginName: this.lastOwner.pluginName, message })
+				: t("learning.submission.prepareFailedKept", { pluginName: this.lastOwner.pluginName, message }));
+			return markPrepareWrapped(wrapped);
 		}
-		return new Error(`${message}${message.includes("Your input has been kept.") ? "" : ". Your input has been kept."}`);
+		if (hasKeptNotice(message, t)) return error instanceof Error ? error : new Error(message);
+		return markPrepareWrapped(new Error(t("learning.submission.keptSuffix", { message })));
 	}
 	/** Freeze observer registration before the first POST. */
 	deliver() { this.check(); this.phase = "delivering"; this.changed(); }

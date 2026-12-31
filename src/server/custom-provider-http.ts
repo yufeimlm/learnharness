@@ -11,12 +11,14 @@ import { subscriptionRequestOrigin } from "./web-subscription-http.ts";
 import { discoverModels, mergeManualModels, syncCustomProvider } from "./custom-provider.ts";
 import { parseCustomModelOverridesBody } from "./settings-body.ts";
 import { CustomBodyLimitError, readBoundedJson } from "./custom-provider-body.ts";
+import type { ApiErrorCode } from "../../lib/api-errors.ts";
+import { errorResponse } from "./api-errors.ts";
 
 const revisionKey = Symbol.for("learnharness.custom-provider-revision");
 const globals = globalThis as typeof globalThis & { [revisionKey]?: Buffer };
 const secret = globals[revisionKey] ??= randomBytes(32);
-const failure = (error: string, status = 400) => Response.json({ error }, { status });
-const stale = () => failure("Custom configuration or credentials changed. Reload configuration and retry.", 409);
+const failure = (error: string, status = 400, code: ApiErrorCode = "custom_provider_invalid") => errorResponse(status, code, error);
+const stale = () => failure("Custom configuration or credentials changed. Reload configuration and retry.", 409, "custom_provider_stale");
 
 function snapshot(inspectKey = false) {
 	const record = readSettings() ?? { version: 1 };
@@ -82,7 +84,7 @@ function commit(cp: CustomProviderSettings | undefined, binding?: CustomAuthBind
 }
 
 export async function customProviderMutation(request: Request): Promise<Response> {
-	if (!authorized(request)) return failure("Custom configuration requires a trusted same-origin request.", 403);
+	if (!authorized(request)) return failure("Custom configuration requires a trusted same-origin request.", 403, "custom_provider_forbidden");
 	if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") return failure("JSON content-type is required.", 415);
 	try {
 		// Next can represent an empty DELETE as a zero-byte stream rather
@@ -91,7 +93,7 @@ export async function customProviderMutation(request: Request): Promise<Response
 		if (!body || typeof body !== "object" || Array.isArray(body)) return failure("Invalid JSON body");
 		const raw = body as Record<string, unknown>;
 		const before = snapshot(raw.authMode === "apiKey");
-		if (!before.auth.readable) return failure("Custom authorization storage is unavailable. No changes were saved.", 500);
+		if (!before.auth.readable) return failure("Custom authorization storage is unavailable. No changes were saved.", 500, "auth_storage_unavailable");
 		if (request.headers.get("if-match") !== before.etag) return stale();
 		if (request.method === "DELETE") {
 			commit(undefined, { version: 1, id: randomBytes(16).toString("hex"), authMode: "disabled" });
@@ -100,7 +102,7 @@ export async function customProviderMutation(request: Request): Promise<Response
 		if (request.method === "PATCH") {
 			const parsed = parseCustomModelOverridesBody(raw);
 			if (!parsed.ok) return failure(parsed.error);
-			if (!before.cp?.baseUrl) return failure("No custom endpoint configured", 409);
+			if (!before.cp?.baseUrl) return failure("No custom endpoint configured", 409, "custom_provider_not_configured");
 			const overrides = sanitizeCustomModelOverrides(parsed.settings, before.cp.models?.map((m) => m.id));
 			commit({ ...before.cp, overrides });
 			return response({ ok: true, overrides });
@@ -125,10 +127,10 @@ export async function customProviderMutation(request: Request): Promise<Response
 		const effectiveKey = authMode === "apiKey" ? (envOwned ? before.key : supplied || before.key) : undefined;
 		if (authMode === "apiKey" && !effectiveKey) return failure("API key mode requires an effective key.");
 		const manualModels = parseModelIds(raw.manualModels);
-		if (manualModels.length > 10_000) return failure("Model list exceeds 10000 entries");
+		if (manualModels.length > 10_000) return failure("Model list exceeds 10000 entries", 400, "custom_provider_too_large");
 		const found = await discoverModels(base, effectiveKey);
-		if (!found.ok && (found.fatal || found.status === 401 || found.status === 403)) return failure(found.error, 502);
-		if (!found.ok && !manualModels.length) return failure(`${found.error}. If this endpoint has no /models list, add model IDs manually.`, 502);
+		if (!found.ok && (found.fatal || found.status === 401 || found.status === 403)) return failure(found.error, 502, "custom_provider_discovery_failed");
+		if (!found.ok && !manualModels.length) return failure(`${found.error}. If this endpoint has no /models list, add model IDs manually.`, 502, "custom_provider_discovery_failed");
 		// Discovery yields; both the custom record and the credential must still
 		// match. Unrelated settings edits are preserved by commit's fresh merge.
 		const now = snapshot(authMode === "apiKey");
@@ -136,8 +138,8 @@ export async function customProviderMutation(request: Request): Promise<Response
 		const discovered = found.ok ? found.models : !changedTarget ? before.cp?.models ?? [] : [];
 		const models = mergeManualModels(discovered, manualModels);
 		// An endpoint with nothing to run is not a connection.
-		if (!models.length) return failure("No models found at this endpoint. If it has no /models list, add model IDs manually.", 502);
-		if (models.length > 10_000) return failure("Model list exceeds 10000 entries");
+		if (!models.length) return failure("No models found at this endpoint. If it has no /models list, add model IDs manually.", 502, "custom_provider_no_models");
+		if (models.length > 10_000) return failure("Model list exceeds 10000 entries", 400, "custom_provider_too_large");
 		const overrides = sanitizeCustomModelOverrides(!changedTarget ? before.cp?.overrides : undefined, models.map((m) => m.id));
 		const id = randomBytes(16).toString("hex");
 		const fileKey = authMode === "keyless" ? undefined : supplied && !envOwned ? supplied : now.auth.fileKey;
@@ -146,6 +148,10 @@ export async function customProviderMutation(request: Request): Promise<Response
 		commit({ baseUrl: base, authMode, credentialBindingId: id, models, overrides, ...(manualModels.length ? { manualModels } : {}) }, binding, fileKey);
 		return response({ ok: true, models });
 	} catch (error) {
-		return failure(error instanceof CustomBodyLimitError ? "Configuration body exceeds 64 KiB." : error instanceof SyntaxError ? "Invalid JSON body." : "Unable to save custom configuration. Reload configuration and retry.", error instanceof CustomBodyLimitError ? 413 : error instanceof SyntaxError ? 400 : 500);
+		return failure(
+			error instanceof CustomBodyLimitError ? "Configuration body exceeds 64 KiB." : error instanceof SyntaxError ? "Invalid JSON body." : "Unable to save custom configuration. Reload configuration and retry.",
+			error instanceof CustomBodyLimitError ? 413 : error instanceof SyntaxError ? 400 : 500,
+			error instanceof CustomBodyLimitError ? "custom_provider_too_large" : error instanceof SyntaxError ? "invalid_json" : "custom_provider_save_failed",
+		);
 	}
 }

@@ -19,6 +19,8 @@
  * leaves the file untouched (issue #523): no write starts from {}.
  */
 import { AuthStorageError, isWritableAuthKey, deleteKey, saveKey } from "@/src/server";
+import { CUSTOM_PROVIDER } from "@/src/core";
+import { errorResponse } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -29,36 +31,39 @@ type Params = { params: Promise<{ id: string }> };
 export async function PUT(req: Request, { params }: Params) {
 	const { id } = await params;
 	if (!isWritableAuthKey(id)) {
-		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
+		return errorResponse(404, "key_unknown", `unknown key "${id}"`, { params: { key: id } });
 	}
 	let body: unknown;
 	try {
 		body = await req.json();
 	} catch {
-		return Response.json({ error: "body must be JSON" }, { status: 400 });
+		return errorResponse(400, "invalid_json", "body must be JSON");
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body) || typeof (body as { value?: unknown }).value !== "string") {
-		return Response.json({ error: "body must be {value: string}" }, { status: 400 });
+		return errorResponse(400, "key_invalid_format", "body must be {value: string}", { params: { key: id } });
 	}
 	try {
 		const result = saveKey(id, (body as { value: string }).value);
-		if (!result.ok) return Response.json({ error: result.error }, { status: 400 });
+		if (!result.ok) {
+			const customEditor = id === CUSTOM_PROVIDER.envVar;
+			return errorResponse(400, customEditor ? "key_custom_editor_required" : "key_invalid_format", result.error, customEditor ? undefined : { params: { key: id } });
+		}
 		return Response.json({ status: result.status });
 	} catch (error) {
 		if (!(error instanceof AuthStorageError)) throw error;
-		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
+		return errorResponse(500, "auth_storage_unavailable", STORAGE_ERROR);
 	}
 }
 
 export async function DELETE(_req: Request, { params }: Params) {
 	const { id } = await params;
 	if (!isWritableAuthKey(id)) {
-		return Response.json({ error: `unknown key "${id}"` }, { status: 404 });
+		return errorResponse(404, "key_unknown", `unknown key "${id}"`, { params: { key: id } });
 	}
 	try {
 		return Response.json({ status: deleteKey(id) });
 	} catch (error) {
 		if (!(error instanceof AuthStorageError)) throw error;
-		return Response.json({ error: STORAGE_ERROR }, { status: 500 });
+		return errorResponse(500, "auth_storage_unavailable", STORAGE_ERROR);
 	}
 }

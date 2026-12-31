@@ -1,25 +1,25 @@
 import type { PluginFrontendContext, PluginSurfaceTarget, PluginUi, PluginWidgetHandle, PluginButtonProps } from "learnharness-plugin-api";
 import { createDocuments, type DocumentState, type NoteDocument } from "./documents.ts";
 import { mountEditor } from "./editor.ts";
+import { createTranslator, normalizeLocale, translateError, type Translator } from "./i18n.ts";
 import type { NoteSnapshot, SaveResult } from "./storage.ts";
 
 const sessions = ["teaching", "practice"] as const;
 // Lucide notebook-pen (ISC; see THIRD-PARTY.md), matching the manifest icon.
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/></svg>';
 
-function draftDialog(ui: PluginUi, note: NoteDocument, draft: string, signal: AbortSignal, load: boolean) {
-  const title = load ? "Load saved note?" : "Copy unsaved draft";
+function draftDialog(ui: PluginUi, note: NoteDocument, draft: string, signal: AbortSignal, load: boolean, t: Translator) {
+  const title = t(load ? "notes.draft.loadTitle" : "notes.draft.copyTitle");
   const dialog = ui.openDialog({ title, content(container, childSignal) {
     const doc = container.ownerDocument;
     const body = doc.createElement("div"); body.className = "lh-session-notes-recovery";
     const heading = doc.createElement("h2"); heading.textContent = title;
     const description = doc.createElement("p");
-    description.textContent = load ? "Copy anything you want to keep. Loading the saved note replaces only this unsaved draft; it does not write to the file."
-      : "Clipboard access was unavailable. Select and copy the draft below.";
+    description.textContent = t(load ? "notes.draft.loadDescription" : "notes.draft.copyDescription");
     const source = doc.createElement("textarea"); source.readOnly = true; source.value = draft;
-    source.setAttribute("aria-label", "Unsaved Markdown draft");
+    source.setAttribute("aria-label", t("notes.draft.unsavedAria"));
     body.append(heading, description, source);
-    if (load) ui.mountButton(body, { label: "Replace draft with saved note", variant: "destructive", onClick() {
+    if (load) ui.mountButton(body, { label: t("notes.draft.replace"), variant: "destructive", onClick() {
       dialog.dispose();
       return note.loadSaved(draft);
     } }, { signal: childSignal });
@@ -28,7 +28,7 @@ function draftDialog(ui: PluginUi, note: NoteDocument, draft: string, signal: Ab
   } }, { signal });
 }
 
-function mountNotes(container: HTMLElement, ui: PluginUi, note: NoteDocument, signal: AbortSignal) {
+function mountNotes(container: HTMLElement, ui: PluginUi, note: NoteDocument, signal: AbortSignal, t: Translator) {
   if (signal.aborted) return;
   const doc = container.ownerDocument;
   const root = doc.createElement("div");
@@ -79,30 +79,31 @@ function mountNotes(container: HTMLElement, ui: PluginUi, note: NoteDocument, si
     if (reset !== state.reset) { editor?.dispose(); editor = undefined; reset = state.reset; }
     if (state.text !== null) {
       if (editor) editor.update(state.text);
-      else editor = mountEditor(surface, ui, state.text, signal, text => note.edit(text));
+      else editor = mountEditor(surface, ui, state.text, signal, text => note.edit(text), t);
       focusWhenReady();
     }
     const error = state.error;
     if (error?.kind === "read") cancelFocus();
     const conflict = error?.kind === "conflict";
-    const notice = conflict ? (copied !== null && copied === state.text ? `Draft copied. ${error.message}` : error.message)
-      : error ? `${error.kind === "read" ? "Could not open notes." : "Could not save notes."} ${error.message}` : "";
+    const notice = conflict ? (copied !== null && copied === state.text ? t("notes.error.draftCopied", { message: error.message }) : error.message)
+      : error ? t(error.kind === "read" ? "notes.error.openFailed" : "notes.error.saveFailed", { message: error.message }) : "";
     status.hidden = !error;
     if (feedback.textContent !== notice) feedback.textContent = notice;
-    const retry = error?.kind === "read" ? "Retry load" : "Retry save";
-    const labels = conflict ? ["Copy draft", "Load saved note"] : error ? [retry] : [];
+    const retry = t(error?.kind === "read" ? "notes.action.retryLoad" : "notes.action.retrySave");
+    const copyDraft = t("notes.action.copyDraft"), loadSaved = t("notes.action.loadSaved");
+    const labels = conflict ? [copyDraft, loadSaved] : error ? [retry] : [];
     for (const [label, handle] of buttons) if (!labels.includes(label)) { handle.dispose(); buttons.delete(label); }
     if (conflict && state.text !== null) {
       const draft = state.text;
-      button("Copy draft", state.reloading, async () => {
+      button(copyDraft, state.reloading, async () => {
         try {
           const clipboard = doc.defaultView?.navigator.clipboard;
-          if (!clipboard) throw new Error("Clipboard unavailable");
+          if (!clipboard) throw new Error(t("notes.error.clipboardUnavailable"));
           await clipboard.writeText(draft);
           if (!signal.aborted) { copied = draft; update(current); }
-        } catch { if (!signal.aborted) draftDialog(ui, note, draft, signal, false); }
+        } catch { if (!signal.aborted) draftDialog(ui, note, draft, signal, false, t); }
       });
-      button("Load saved note", state.reloading, () => draftDialog(ui, note, draft, signal, true));
+      button(loadSaved, state.reloading, () => draftDialog(ui, note, draft, signal, true, t));
     } else if (error) button(retry, state.saving, () => note.flush().catch(() => { /* Inline feedback reports the failure. */ }));
   };
   const off = note.observe(update);
@@ -135,29 +136,41 @@ function mountNotes(container: HTMLElement, ui: PluginUi, note: NoteDocument, si
 }
 
 export function activate(ctx: PluginFrontendContext): void {
+  const locale = normalizeLocale((ctx as PluginFrontendContext & { readonly locale?: unknown }).locale);
+  const t = createTranslator(locale);
+  const displayError = (error: unknown) => {
+    const message = translateError(locale, error);
+    return message === (error instanceof Error ? error.message : String(error)) ? error : new Error(message);
+  };
   const beforeUnload = (event: BeforeUnloadEvent) => {
     notes.flushPending();
     event.preventDefault();
     event.returnValue = true;
   };
   const notes = createDocuments({
-    read: sessionId => ctx.call<NoteSnapshot>("read-note", { sessionId }),
-    save: (sessionId, text, expected) => ctx.call<SaveResult>("save-note", { sessionId, text, expected }),
+    async read(sessionId) {
+      try { return await ctx.call<NoteSnapshot>("read-note", { sessionId }); }
+      catch (error) { throw displayError(error); }
+    },
+    async save(sessionId, text, expected) {
+      try { return await ctx.call<SaveResult>("save-note", { sessionId, text, expected }); }
+      catch (error) { throw displayError(error); }
+    },
   }, ctx.signal, undefined, dirty => {
     if (dirty) window.addEventListener("beforeunload", beforeUnload);
     else window.removeEventListener("beforeunload", beforeUnload);
-  });
+  }, t);
   const earlyFlush = () => { if (document.visibilityState === "hidden") notes.flushPending(); };
   document.addEventListener("visibilitychange", earlyFlush, { signal: ctx.signal });
   window.addEventListener("pagehide", notes.flushPending, { signal: ctx.signal });
   ctx.cleanup(() => window.removeEventListener("beforeunload", beforeUnload));
   const mounts = new WeakMap<PluginSurfaceTarget, NonNullable<ReturnType<typeof mountNotes>>>();
   const panel = ctx.registerSidePanel({
-    id: "notes", title: "Notes",
+    id: "notes", title: t("notes.panelTitle"),
     mount(container, context) {
       if (context.surface !== "session") return;
       const { sessionId, signal, surfaceTarget } = context;
-      const mount = mountNotes(container, ctx.ui, notes(sessionId), signal);
+      const mount = mountNotes(container, ctx.ui, notes(sessionId), signal, t);
       if (!mount) return;
       mounts.set(surfaceTarget, mount);
       return () => {
@@ -167,7 +180,7 @@ export function activate(ctx: PluginFrontendContext): void {
     },
   });
   ctx.registerAction({
-    id: "open-notes", name: "Open Notes", icon,
+    id: "open-notes", name: t("notes.openAction"), icon,
     shortcut: { scope: { sessions }, defaultBinding: "mod+shift+n" },
     run(context) {
       if (context.surface !== "session") return;
@@ -179,7 +192,7 @@ export function activate(ctx: PluginFrontendContext): void {
     },
   });
   ctx.placeAction({ id: "open-notes", actionId: "open-notes", location: "top-bar", sessions: [...sessions], iconOnly: true });
-  ctx.registerSelectionAction({ id: "add-to-notes", name: "Add to Notes", icon, otherPluginSessions: true,
+  ctx.registerSelectionAction({ id: "add-to-notes", name: t("notes.addSelection"), icon, otherPluginSessions: true,
     run: selection => notes(selection.sessionId).append(selection.markdown ?? selection.text),
   });
 }

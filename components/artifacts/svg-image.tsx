@@ -1,4 +1,7 @@
+"use client";
+
 import { svgImageSource } from "../../lib/svg-image-source";
+import { useI18n } from "@/lib/i18n/provider";
 
 // Preserve the component module's existing public export.
 export { svgImageSource };
@@ -14,7 +17,8 @@ export function SvgImage({
 	className?: string;
 	width?: number;
 }) {
+	const { t } = useI18n();
 	// The source is already an in-memory vector image; no Next image optimization.
 	// eslint-disable-next-line @next/next/no-img-element
-	return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgImageSource(svg))}`} alt="Figure" className={className} width={width} draggable={false} />;
+	return <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgImageSource(svg))}`} alt={t("content.visual.figure")} className={className} width={width} draggable={false} />;
 }

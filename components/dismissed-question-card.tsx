@@ -10,6 +10,7 @@ import {
 	displayedOptionLetter, normalizeOptions, parseAskInput, parseExplainInput, parseQuizInput, questionDisplayOptions,
 	type QuestionAnswerData,
 } from "@/src/core";
+import { useI18n } from "@/lib/i18n/provider";
 
 type DismissedOption = { label: string; description?: string; letter?: string };
 
@@ -21,15 +22,16 @@ export function DismissedQuestionCard({ label, question, details, options, expla
 	options?: readonly DismissedOption[];
 	explanation?: string;
 }) {
+	const { t } = useI18n();
 	return (
 		<details data-testid="dismissed-question-card" className={QUESTION_TRANSCRIPT_CARD}>
 			<TranscriptSummary className="group/dismissed px-4 py-3">
 				<span className="font-medium uppercase tracking-wide">{label}</span>
-				<StatusBadge text="Dismissed" color={QUESTION_NEUTRAL_STATUS_COLOR} />
+				<StatusBadge text={t("chatCore.question.dismissed")} color={QUESTION_NEUTRAL_STATUS_COLOR} />
 				<TranscriptChevron className="ml-auto motion-safe:transition-[color,rotate] group-hover/dismissed:text-foreground group-focus-visible/dismissed:text-foreground" />
 			</TranscriptSummary>
 			<div className="px-4 pb-4 [&>*:last-child]:mb-0">
-				<QuestionTranscriptPrompt question={typeof question === "string" && question.trim() ? question : "Question text unavailable."} details={details} />
+				<QuestionTranscriptPrompt question={typeof question === "string" && question.trim() ? question : t("chatCore.question.textUnavailable")} details={details} />
 				{!!options?.length && <div className={ANSWERED_OPTION_LIST}>
 					{options.map(({ label, description, letter }, i) => <AnsweredOptionRow key={i} selected={false} letter={letter}>
 						<ToolContentResponse>{label}</ToolContentResponse>
@@ -48,6 +50,7 @@ export function DismissedQuestionCard({ label, question, details, options, expla
 export function DismissedNativeQuestionCard({ answer, input, toolCallId, toolName }: {
 	answer: QuestionAnswerData; input?: unknown; toolCallId?: string; toolName?: string;
 }) {
+	const { t } = useI18n();
 	const quiz = answer.kind === "quiz" ? parseQuizInput(input) : undefined;
 	const ask = answer.kind === "ask" ? parseAskInput(input) : undefined;
 	const explain = answer.kind === "explain" ? parseExplainInput(input) : undefined;
@@ -60,7 +63,7 @@ export function DismissedNativeQuestionCard({ answer, input, toolCallId, toolNam
 		? displayed.options.map(({ label, description }, i) => ({ label, description, letter: displayedOptionLetter(displayed.optionOrder, i + 1) }))
 		: answer.options?.map(({ label, index }) => ({ label, letter: displayedOptionLetter(answer.optionOrder, index) }));
 	return <DismissedQuestionCard
-		label={questionCardLabel(answer.tool ?? toolName, answer.kind, answer.questionType ?? quiz?.type ?? explain?.type)}
+		label={questionCardLabel(answer.tool ?? toolName, answer.kind, answer.questionType ?? quiz?.type ?? explain?.type, t)}
 		question={source?.question ?? answer.questionText}
 		details={source?.details}
 		options={options}

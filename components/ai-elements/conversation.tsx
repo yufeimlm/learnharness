@@ -2,11 +2,15 @@
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { createTranslator, type Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import type { LhViewMessage, LhViewPart } from "@/src/core";
 import { ArrowDownIcon, DownloadIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useCallback } from "react";
 import { StickToBottom, useStickToBottomContext } from "use-stick-to-bottom";
+
+const english = createTranslator("en");
 
 export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
@@ -42,12 +46,16 @@ export type ConversationEmptyStateProps = ComponentProps<"div"> & {
 
 export const ConversationEmptyState = ({
   className,
-  title = "No messages yet",
-  description = "Start a conversation to see messages here",
+  title,
+  description,
   icon,
   children,
   ...props
-}: ConversationEmptyStateProps) => (
+}: ConversationEmptyStateProps) => {
+  const { t } = useI18n();
+  const emptyTitle = title ?? t("content.conversation.emptyTitle");
+  const emptyDescription = description ?? t("content.conversation.emptyDescription");
+  return (
   <div
     className={cn(
       "flex size-full flex-col items-center justify-center gap-3 p-8 text-center",
@@ -59,15 +67,16 @@ export const ConversationEmptyState = ({
       <>
         {icon && <div className="text-muted-foreground">{icon}</div>}
         <div className="space-y-1">
-          <h3 className="font-medium text-sm">{title}</h3>
-          {description && (
-            <p className="text-muted-foreground text-sm">{description}</p>
+          <h3 className="font-medium text-sm">{emptyTitle}</h3>
+          {emptyDescription && (
+            <p className="text-muted-foreground text-sm">{emptyDescription}</p>
           )}
         </div>
       </>
     )}
   </div>
-);
+  );
+};
 
 export type ConversationScrollButtonProps = ComponentProps<typeof Button>;
 
@@ -76,6 +85,7 @@ export const ConversationScrollButton = ({
   ...props
 }: ConversationScrollButtonProps) => {
   const { isAtBottom, scrollToBottom } = useStickToBottomContext();
+  const { t } = useI18n();
 
   const handleScrollToBottom = useCallback(() => {
     scrollToBottom();
@@ -92,7 +102,7 @@ export const ConversationScrollButton = ({
         size="icon"
         type="button"
         variant="outline"
-        aria-label="Scroll to bottom"
+        aria-label={t("content.conversation.scrollToBottom")}
         {...props}
       >
         <ArrowDownIcon className="size-4" />
@@ -116,30 +126,48 @@ export type ConversationDownloadProps = Omit<
   formatMessage?: (message: LhViewMessage, index: number) => string;
 };
 
-const defaultFormatMessage = (message: LhViewMessage): string => {
+const defaultFormatMessage = (
+  message: LhViewMessage,
+  t: Translate = english
+): string => {
+  const rawRole = message.role as string;
   const roleLabel =
-    message.role.charAt(0).toUpperCase() + message.role.slice(1);
-  return `**${roleLabel}:** ${getMessageText(message)}`;
+    rawRole === "user"
+      ? t("content.conversation.roleUser")
+      : rawRole === "assistant"
+        ? t("content.conversation.roleAssistant")
+        : rawRole.charAt(0).toUpperCase() + rawRole.slice(1);
+  return t("content.conversation.messageLine", {
+    role: roleLabel,
+    text: getMessageText(message),
+  });
 };
 
 export const messagesToMarkdown = (
   messages: LhViewMessage[],
-  formatMessage: (
+  formatMessage?: (
     message: LhViewMessage,
     index: number
-  ) => string = defaultFormatMessage
-): string => messages.map((msg, i) => formatMessage(msg, i)).join("\n\n");
+  ) => string,
+  t: Translate = english
+): string =>
+  messages
+    .map((msg, i) =>
+      formatMessage ? formatMessage(msg, i) : defaultFormatMessage(msg, t)
+    )
+    .join("\n\n");
 
 export const ConversationDownload = ({
   messages,
   filename = "conversation.md",
-  formatMessage = defaultFormatMessage,
+  formatMessage,
   className,
   children,
   ...props
 }: ConversationDownloadProps) => {
+  const { t } = useI18n();
   const handleDownload = useCallback(() => {
-    const markdown = messagesToMarkdown(messages, formatMessage);
+    const markdown = messagesToMarkdown(messages, formatMessage, t);
     const blob = new Blob([markdown], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -149,7 +177,7 @@ export const ConversationDownload = ({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-  }, [messages, filename, formatMessage]);
+  }, [messages, filename, formatMessage, t]);
 
   return (
     <Button

@@ -115,6 +115,13 @@ Supply the SDK package's declared peers when typechecking; do not import it at r
 Building the SDK requires a checkout; using the downloaded SDK does not. Pi native types
 are intentionally part of API v1 and follow the app's pinned SDK, not arbitrary Pi versions.
 
+The frontend activation context also exposes a read-only `ctx.locale` (`"en"` or `"zh-CN"`)
+for plugins that ship their own interface translations. The host reloads the window when
+the learner changes the interface language, so one activation sees a stable value. Backend
+contexts have no locale: keep protocol values, stored data, model prompts and backend error
+strings language-neutral or canonical, and localize only at the presentation boundary.
+Older or community plugins may ignore `locale`; their own text is not translated for them.
+
 ## Package and installation
 
 Community packages use this writable installation layout:

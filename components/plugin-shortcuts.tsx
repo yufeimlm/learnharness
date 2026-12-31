@@ -7,6 +7,14 @@ import type { FrontendPlugin, PluginFrontendManager } from "./plugin-manager";
 import { isInteractionElementVisible, type InteractionLayersController } from "./interaction-layers";
 import { claimHeldKey, type HeldRepeat } from "./held-keys";
 import { findCurrentSurfaceBoundary } from "./plugin-surface-targets";
+import { translate, type MessageKey, type Translate } from "@/lib/i18n";
+
+const defaultTranslate: Translate = (key, params) => translate("en", key, params);
+const SESSION_SCOPE_KEYS: Readonly<Record<string, MessageKey>> = {
+	teaching: "pluginsHost.shortcut.session.teaching",
+	practice: "pluginsHost.shortcut.session.practice",
+	free: "pluginsHost.shortcut.session.free",
+};
 
 export function pluginShortcutCandidates(plugins: readonly FrontendPlugin[]): PluginShortcutCandidate[] {
 	return plugins.flatMap(plugin => !plugin.info.enabled || plugin.phase !== "active" ? [] : (plugin.shortcuts ?? []).flatMap(({ actionId, shortcut }) => {
@@ -41,9 +49,12 @@ export function usePluginShortcutPage(pathname: string, read: () => PluginPageAc
 	const latest = useRef(read); latest.current = read;
 	useLayoutEffect(() => manager?.registerShortcutPage(pathname, () => latest.current()), [manager, pathname]);
 }
-export function pluginShortcutScopeLabel(candidate: PluginShortcutCandidate): string {
+export function pluginShortcutScopeLabel(candidate: PluginShortcutCandidate, t: Translate = defaultTranslate): string {
 	const scope = candidate.shortcut.scope;
-	return scope === "app" ? "App-wide" : [...(scope.sessions ?? []).map(kind => kind.charAt(0).toUpperCase() + kind.slice(1)), ...(scope.views?.length ? [`Views: ${scope.views.join(", ")}`] : [])].join(" · ");
+	return scope === "app" ? t("pluginsHost.shortcut.appWide") : [...(scope.sessions ?? []).map(kind => {
+		const key = SESSION_SCOPE_KEYS[kind];
+		return key ? t(key) : kind.charAt(0).toUpperCase() + kind.slice(1);
+	}), ...(scope.views?.length ? [t("pluginsHost.shortcut.views", { views: scope.views.join(", ") })] : [])].join(" · ");
 }
 
 /** The registered plugin view holding the keys: the one containing focus, or

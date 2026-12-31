@@ -1,5 +1,8 @@
 import { isSubmissionImageMimeType } from "@/src/core";
+import { createTranslator, type Translate } from "@/lib/i18n";
 import { MAX_IMPORT_BODY_BYTES } from "@/lib/notes-import-limits";
+
+const english: Translate = createTranslator("en");
 
 /** Clipboard files and items can expose the same native file through separate
  * JS wrappers. Keep one copy across the two lists and preserve repeats within
@@ -39,7 +42,7 @@ export class ClipboardImageDraft {
 	notice = "";
 	private nextId = 0;
 
-	add(files: readonly File[]) {
+	add(files: readonly File[], t: Translate = english) {
 		const next = [...this.images];
 		// The existing Next proxy limit also applies to /api/chat's JSON body.
 		// Check encoded size (not just original file size); the final request
@@ -48,8 +51,8 @@ export class ClipboardImageDraft {
 		let size = next.reduce((sum, image) => sum + encodedSize(image.file), 0);
 		const notices = new Set<string>();
 		for (const file of files) {
-			if (!file.size || !isSubmissionImageMimeType(file.type)) notices.add("Paste a PNG, JPEG, WebP, or GIF image.");
-			else if (size + encodedSize(file) >= MAX_IMPORT_BODY_BYTES) notices.add("The pasted images are too large to submit together. Remove an image or paste a smaller one.");
+			if (!file.size || !isSubmissionImageMimeType(file.type)) notices.add(t("chat.clipboard.imageType"));
+			else if (size + encodedSize(file) >= MAX_IMPORT_BODY_BYTES) notices.add(t("chat.clipboard.tooLarge"));
 			else { next.push({ id: ++this.nextId, file }); size += encodedSize(file); }
 		}
 		this.images = next;

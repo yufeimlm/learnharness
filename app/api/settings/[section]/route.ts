@@ -48,6 +48,7 @@ import {
 	writeSettingsRecord,
 	type SettingsBodyResult,
 } from "@/src/server";
+import { errorResponse } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -58,15 +59,15 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 	const { section } = await ctx.params;
 	const parser = (SETTINGS_SECTIONS as Record<string, AnySectionParser>)[section];
 	if (!parser) {
-		return Response.json(
-			{ error: `unknown settings section "${section}"`, supported: Object.keys(SETTINGS_SECTIONS) },
-			{ status: 404 },
-		);
+		return errorResponse(404, "settings_unknown_section", `unknown settings section "${section}"`, {
+			params: { section },
+			extra: { supported: Object.keys(SETTINGS_SECTIONS) },
+		});
 	}
 	const body = await request.json().catch(() => null);
 	const parsed = parser(body);
 	if (!parsed.ok) {
-		return Response.json({ error: parsed.error }, { status: 400 });
+		return errorResponse(400, parsed.code ?? "settings_invalid", parsed.error, { params: parsed.params });
 	}
 	// Compare against the same record that this whole-section write replaces.
 	const record = readSettingsRecord() ?? { version: 1 };
@@ -77,7 +78,10 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 	if (section === "chat") {
 		const verdict = validateChatSettings(parsed.settings as ChatSettings);
 		if (!verdict.ok) {
-			return Response.json({ error: verdict.error, supported: verdict.supported }, { status: 400 });
+			return errorResponse(400, verdict.code, verdict.error, {
+				params: verdict.params,
+				extra: { supported: verdict.supported },
+			});
 		}
 	}
 	// New/replaced slot models pass the catalog gate. Unchanged saved model
@@ -86,7 +90,10 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 	if (section === "models") {
 		const verdict = validateModelsSettings(parsed.settings as ModelsSettings, record.models);
 		if (!verdict.ok) {
-			return Response.json({ error: verdict.error, supported: verdict.supported }, { status: 400 });
+			return errorResponse(400, verdict.code ?? "settings_invalid", verdict.error, {
+				params: verdict.params,
+				extra: { supported: verdict.supported },
+			});
 		}
 	}
 	// A newly selected theme must exist. A saved theme whose file vanished
@@ -97,7 +104,7 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 		const theme = appearance.theme;
 		if (theme !== undefined && !isBuiltinThemeId(theme) && themeStore.readTheme(theme) === null) {
 			if (theme !== record.appearance?.theme) {
-				return Response.json({ error: `unknown theme "${theme}"` }, { status: 400 });
+				return errorResponse(400, "settings_theme_not_found", `unknown theme "${theme}"`, { params: { theme } });
 			}
 			appearance.theme = "default";
 		}
@@ -151,10 +158,15 @@ export async function PUT(request: Request, ctx: { params: Promise<{ section: st
 			// settings write fails or the old URL is subsequently restored.
 			clearCustomSttKey();
 		} catch {
-			return Response.json({ error: "Unable to clear the previous custom transcription credential." }, { status: 500 });
+			return errorResponse(500, "settings_credential_clear_failed", "Unable to clear the previous custom transcription credential.");
 		}
 	}
-	const stored = writeSettingsRecord(next);
+	let stored: ReturnType<typeof writeSettingsRecord>;
+	try {
+		stored = writeSettingsRecord(next);
+	} catch {
+		return errorResponse(500, "settings_save_failed", "Could not save settings. No changes were written.");
+	}
 	// Only a successful durable write changes admission. Increasing the
 	// limit immediately drains queued requests; decreasing never cancels active work.
 	refreshWorkerRequestAdmission();

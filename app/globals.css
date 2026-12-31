@@ -206,6 +206,25 @@ body {
 	font-family: var(--font-ui);
 }
 
+/* Chinese glyphs use the platform's CJK faces after the bundled Latin
+   families. No web-font download is required and English typography keeps its
+   existing stacks. */
+:lang(zh-CN) {
+	--font-cjk-sans: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+	--font-cjk-title: "STZhongsong", "Songti SC", "SimSun", serif;
+}
+
+html[lang="zh-CN"] {
+	--font-ui: var(--font-jetbrains), var(--font-cjk-sans);
+	--font-mono: var(--font-jetbrains), var(--font-cjk-sans);
+	--font-prose: var(--font-sans3), var(--font-cjk-sans);
+	--font-title: "lh-cmu", var(--font-cjk-title);
+}
+
+html[lang="zh-CN"] body {
+	font-family: var(--font-ui);
+}
+
 /* Teaching prose (the markdown renderer's container gets .lh-prose):
    Source Sans 3 with the size/leading tokens; emphasis color bound to
    the settings-ready tokens. */

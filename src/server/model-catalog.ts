@@ -25,6 +25,7 @@ import { customProviderAvailable } from "./custom-provider.ts";
 import { chatGPTConnected, chatGPTModel, chatGPTModels, chatGPTStatus, refreshChatGPTModels } from "../agent/chatgpt-bridge.ts";
 import { NATIVE_SUBSCRIPTIONS } from "../core/contracts/subscriptions.ts";
 import { nativeSubscriptionId, nativeSubscriptionConnected, nativeSubscriptionModel, nativeSubscriptionModels, refreshSubscriptionModels } from "../agent/subscription-bridge.ts";
+import type { ApiErrorCode, ApiErrorParams } from "../../lib/api-errors.ts";
 
 export async function refreshConnectionCatalog(provider?: string, { notifyCatalogReaders = true } = {}): Promise<void> {
 	await Promise.all([
@@ -272,7 +273,15 @@ export function modelCatalogHttp(): ModelCatalogHttpResponse {
 /** One validated outcome for a settings write. */
 export type SettingsValidation =
 	| { ok: true }
-	| { ok: false; error: string; supported?: ThinkingLevel[] };
+	| {
+		ok: false;
+		error: string;
+		code: ApiErrorCode;
+		params?: ApiErrorParams;
+		supported?: ThinkingLevel[];
+		provider?: string;
+		configured?: string[];
+	};
 
 /** Validate a picker write against the catalog (the settings route's gate).
  *  `settings` is replace-whole: absent fields mean "config default".
@@ -285,10 +294,22 @@ export function validateChatSettings(settings: ChatSettings): SettingsValidation
 	if (settings.model) {
 		const { provider, id } = settings.model;
 		if (!providers.includes(provider)) {
-			return { ok: false, error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}` };
+			return {
+				ok: false,
+				error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}`,
+				code: "settings_model_provider_unavailable",
+				params: { provider, configured: providers.join(", ") },
+				provider,
+				configured: providers,
+			};
 		}
 		if (!connectionModel(provider, id)) {
-			return { ok: false, error: `No model "${id}" in the ${provider} catalog` };
+			return {
+				ok: false,
+				error: `No model "${id}" in the ${provider} catalog`,
+				code: "settings_model_not_found",
+				params: { provider, model: id },
+			};
 		}
 	}
 	// BYOK interlude (owner, 2026-09-22): thinking levels NEVER reject a
@@ -322,10 +343,22 @@ function validateSlotSpec(name: ModelSlotName, slot: { model?: { provider: strin
 	if (slot.model) {
 		const { provider, id } = slot.model;
 		if (!providers.includes(provider)) {
-			return { ok: false, error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}` };
+			return {
+				ok: false,
+				error: `Unknown provider "${provider}" — configured: ${providers.join(", ")}`,
+				code: "settings_model_provider_unavailable",
+				params: { provider, configured: providers.join(", ") },
+				provider,
+				configured: providers,
+			};
 		}
 		if (!connectionModel(provider, id)) {
-			return { ok: false, error: `No model "${id}" in the ${provider} catalog` };
+			return {
+				ok: false,
+				error: `No model "${id}" in the ${provider} catalog`,
+				code: "settings_model_not_found",
+				params: { provider, model: id },
+			};
 		}
 	}
 	// BYOK interlude (owner, 2026-09-22): the supported-level verdict is

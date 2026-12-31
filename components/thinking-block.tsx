@@ -4,6 +4,7 @@ import { TranscriptChevron, transcriptDisclosureTriggerClass } from "@/component
 import { blurAfterPointerClick } from "@/components/focus-hygiene";
 import { useDisclosure } from "@/components/disclosure-store";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/provider";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { ComponentProps } from "react";
 import { SubmittedImages } from "./submitted-images";
@@ -28,10 +29,11 @@ function LearnerRail({ className, ...props }: ComponentProps<"div">) {
 /** The recorded answer is not a thinking disclosure. It stays readable even
  * when the learner collapses all thinking rows. */
 export function LearnerAnswer({ text, images }: { text?: string; images?: readonly Readonly<ImageContent>[] }) {
+	const { t } = useI18n();
 	if (!text && !images?.length) return null;
 	return (
 		<LearnerRail data-testid="your-answer" className="mt-2">
-			<div className="font-medium uppercase tracking-wide text-muted-foreground">Your answer</div>
+			<div className="font-medium uppercase tracking-wide text-muted-foreground">{t("chatCore.thinking.yourAnswer")}</div>
 			{text && <div className="lh-prose mt-1.5 whitespace-pre-wrap text-foreground"><PathText text={text} /></div>}
 			<SubmittedImages images={images} />
 		</LearnerRail>
@@ -68,7 +70,7 @@ export function LearnerAnswer({ text, images }: { text?: string; images?: readon
  *  every row through the disclosure store. */
 
 export function ThinkingBlock({
-	label = "YOUR THINKING",
+	label,
 	text,
 	images,
 	testId,
@@ -86,7 +88,9 @@ export function ThinkingBlock({
 	inCard?: boolean;
 	className?: string;
 }) {
+	const { t } = useI18n();
 	const [open, setOpen] = useDisclosure("userThinking");
+	const heading = label ?? t("chatCore.thinking.yourThinking");
 	return (
 		/* The rail GROUPS and the rail IS THE MISSING CHARACTER (owner
 		   rounds, 2026-10-05): the heading sits INSIDE the rail, and the
@@ -113,7 +117,7 @@ export function ThinkingBlock({
 				aria-expanded={open}
 				className={cn(transcriptDisclosureTriggerClass, "font-medium uppercase tracking-wide")}
 			>
-				{label}
+				{heading}
 				<TranscriptChevron />
 			</button>
 			{open && (

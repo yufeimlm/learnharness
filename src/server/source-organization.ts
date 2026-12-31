@@ -8,8 +8,13 @@ import {
 	applyOrganizationAction, parseOrganizationAction, placeImportedSource, placementOf,
 	type SourceDirectory, type SourceEntry,
 } from "../core/source-organization.ts";
+import type { ApiErrorCode } from "../../lib/api-errors.ts";
 
-export class SourceOrganizationInputError extends Error {}
+export class SourceOrganizationInputError extends Error {
+	constructor(message: string, public readonly code: ApiErrorCode = "source_org_invalid_request") {
+		super(message);
+	}
+}
 
 export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: GraphStore; sourceOrganizationStore: SourceOrganizationStore }) {
 	const freshFolder = () => ({ id: `folder_${randomUUID()}`, createdAt: new Date().toISOString() });
@@ -34,11 +39,11 @@ export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: 
 		let action;
 		let createdFolderId: string | undefined;
 		try { action = parseOrganizationAction(raw); }
-		catch (error) { throw new SourceOrganizationInputError((error as Error).message); }
+		catch (error) { throw new SourceOrganizationInputError((error as Error).message, "source_org_invalid_request"); }
 		const directory = read();
 		if (action.action === "rename-source") {
 			const entry = directory.sources.find((s) => s.id === action.id);
-			if (!entry || entry.kind === "missing") throw new SourceOrganizationInputError("Source no longer exists.");
+			if (!entry || entry.kind === "missing") throw new SourceOrganizationInputError("Source no longer exists.", "not_found");
 			if (entry.kind === "chat") deps.chatStore.renameChat(entry.id, action.name);
 			else {
 				const state = directory.organization;
@@ -49,7 +54,7 @@ export function createSourceDirectory(deps: { chatStore: ChatStore; graphStore: 
 			let next;
 			const fresh = freshFolder();
 			try { next = applyOrganizationAction(directory.organization, action, new Set(directory.sources.map((s) => s.id)), fresh); }
-			catch (error) { throw new SourceOrganizationInputError((error as Error).message); }
+			catch (error) { throw new SourceOrganizationInputError((error as Error).message, "source_org_action_rejected"); }
 			requireFolderScopesUnchanged({ ...directory, organization: next });
 			deps.sourceOrganizationStore.write(next);
 			if (action.action === "create-folder") createdFolderId = fresh.id;
@@ -89,10 +94,10 @@ export async function readOrganizationAction(request: Request): Promise<unknown>
 	const limit = 64 * 1024;
 	if (Number(request.headers.get("content-length")) > limit) {
 		void request.body?.cancel().catch(() => undefined);
-		throw new SourceOrganizationInputError("Source organization request is too large.");
+		throw new SourceOrganizationInputError("Source organization request is too large.", "source_org_request_too_large");
 	}
 	const reader = request.body?.getReader();
-	if (!reader) throw new SourceOrganizationInputError("Missing source organization action.");
+	if (!reader) throw new SourceOrganizationInputError("Missing source organization action.", "source_org_invalid_request");
 	const chunks: Uint8Array[] = [];
 	let total = 0;
 	try {
@@ -100,7 +105,7 @@ export async function readOrganizationAction(request: Request): Promise<unknown>
 			const { value, done } = await reader.read();
 			if (done) break;
 			total += value.byteLength;
-			if (total > limit) throw new SourceOrganizationInputError("Source organization request is too large.");
+			if (total > limit) throw new SourceOrganizationInputError("Source organization request is too large.", "source_org_request_too_large");
 			chunks.push(value);
 		}
 		const bytes = new Uint8Array(total);
@@ -109,7 +114,7 @@ export async function readOrganizationAction(request: Request): Promise<unknown>
 		return JSON.parse(new TextDecoder().decode(bytes));
 	} catch (error) {
 		if (error instanceof SourceOrganizationInputError) throw error;
-		throw new SourceOrganizationInputError("Could not read source organization action.");
+		throw new SourceOrganizationInputError("Could not read source organization action.", "source_org_invalid_request");
 	} finally {
 		void reader.cancel().catch(() => undefined);
 		reader.releaseLock();

@@ -6,6 +6,9 @@ import {
 import { teachingPlanNodes } from "./session-overview-plan";
 import { compactOverviewText, OVERVIEW_PREVIEW_SOURCE_LIMIT, readOverviewText, type OverviewHeading } from "./session-overview-text";
 import { isSubagentSteer, transcriptTeachingCut } from "./transcript-rows";
+import { createTranslator, type Translate } from "@/lib/i18n";
+
+const englishT = createTranslator("en");
 
 export type OverviewDestination = { id: string; heading?: Pick<OverviewHeading, "index" | "depth"> };
 export type OverviewQuestionStatus = "correct" | "incorrect" | "did not know" | "answered" | "dismissed" | "pending";
@@ -112,7 +115,7 @@ type ProtoTurn = {
  * use the same learner-answer seams as Side Question, not provider steps or
  * billing entries. Phase cuts may additionally split a continuous group. */
 export function sessionOverview(rows: readonly LhViewMessage[], entriesAtAnswer: ReadonlyMap<string, ReadonlyMap<number, string>>,
-	phaseByRow: readonly Phase3[], identify: SourceIdentifier): OverviewPhase[] {
+	phaseByRow: readonly Phase3[], identify: SourceIdentifier, t: Translate = englishT): OverviewPhase[] {
 	const planNodes = teachingPlanNodes(rows, phaseByRow);
 	const phases: OverviewPhase[] = [{ phase: "probe", entries: [] }];
 	let section = phases[0]!;
@@ -170,7 +173,7 @@ export function sessionOverview(rows: readonly LhViewMessage[], entriesAtAnswer:
 				const summary = summarize(part, repairMathForDisplay(details.text));
 				const heading = summary.headings[0];
 				start(id, part).items.push({ kind: "question", status: details.status,
-					text: summary.preview || compactOverviewText(heading?.text ?? "") || "Question",
+					text: summary.preview || compactOverviewText(heading?.text ?? "") || t("learning.overview.fallbackQuestion"),
 					markdown: summary.preview ? summary.previewMarkdown : (heading && heading.markdown.length <= OVERVIEW_PREVIEW_SOURCE_LIMIT ? heading.markdown : ""),
 					target: { id } });
 			}
@@ -185,7 +188,7 @@ export function sessionOverview(rows: readonly LhViewMessage[], entriesAtAnswer:
 			const id = identify(row);
 			if (id && typeof demo?.title === "string" && typeof demo.html === "string" && demo.html.length) {
 				flush();
-				section.entries.push({ kind: "demo", text: compactOverviewText(demo.title) || "Demo", target: { id }, planNodeId: planNodes.get(row) });
+				section.entries.push({ kind: "demo", text: compactOverviewText(demo.title) || t("learning.overview.fallbackDemo"), target: { id }, planNodeId: planNodes.get(row) });
 			}
 			continue;
 		}
@@ -195,7 +198,7 @@ export function sessionOverview(rows: readonly LhViewMessage[], entriesAtAnswer:
 		if (!text && !row.parts.some(part => part.type === "image")) continue;
 		flush();
 		const id = identify(row);
-		if (id) section.entries.push({ kind: "learner", id, text: text || "Image", target: { id }, planNodeId: planNodes.get(row) });
+		if (id) section.entries.push({ kind: "learner", id, text: text || t("learning.overview.fallbackImage"), target: { id }, planNodeId: planNodes.get(row) });
 	}
 	flush();
 	return phases;

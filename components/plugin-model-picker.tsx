@@ -3,14 +3,14 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { PluginModelPickerProps, PluginThinkingPickerProps } from "@/src/core";
+import { useI18n } from "@/lib/i18n/provider";
 import { useModelCatalog } from "@/components/model-catalog";
-import { ModelPickerPill } from "@/components/model-picker-pill";
+import { ModelPickerPill, thinkingLevelLabel } from "@/components/model-picker-pill";
 import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-menu";
 import { MenuShell } from "@/components/menu-shell";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { isInputShortcutScopeEligible } from "@/components/plugin-input-focus";
 import { prettyModel } from "@/components/usage-format";
-import { THINKING_LABEL } from "@/components/thinking-default";
 import { claimPluginInputFocus } from "@/components/plugin-dictation";
 
 export type PickerCommand = { invoke(): void };
@@ -37,6 +37,7 @@ export function usePluginMenuDismiss(open: boolean, root: RefObject<HTMLElement 
 }
 
 export function PluginModelPicker({ value, onChange, disabled, onError, commandRef }: PluginModelPickerProps & Extra) {
+	const { t } = useI18n();
 	const { catalog, refresh } = useModelCatalog();
 	const root = useRef<HTMLDivElement>(null);
 	const [open, setOpen] = useState(false);
@@ -51,7 +52,7 @@ export function PluginModelPicker({ value, onChange, disabled, onError, commandR
 		return () => { off?.(); if (commandRef) commandRef.current = null; };
 	});
 	return <div ref={root} className="relative inline-flex" data-plugin-model-picker="">
-		<ModelPickerPill disabled={disabled} aria-label="Model selector" aria-expanded={open} onClick={() => { if (open) close(); else invoke(); }}>
+		<ModelPickerPill disabled={disabled} aria-label={t("chat.models.selector")} aria-expanded={open} onClick={() => { if (open) close(); else invoke(); }}>
 			{value ? prettyModel(value.id) : "—"}
 		</ModelPickerPill>
 		{open && !disabled && <MenuShell anchorRef={root} preferredSide="up" testid="plugin-model-menu" onClose={() => { close(); return "closed"; }} menuClass="flex w-[22rem] flex-col rounded-xl border bg-card p-2 text-xs shadow-xl">
@@ -67,6 +68,7 @@ export function PluginModelPicker({ value, onChange, disabled, onError, commandR
 }
 
 export function PluginThinkingPicker({ model, value, onChange, disabled, onError, commandRef }: PluginThinkingPickerProps & Extra) {
+	const { t } = useI18n();
 	const { catalog } = useModelCatalog();
 	const levels = catalog?.models.find((entry) => entry.id === model?.id && entry.provider === model?.provider)?.supportedLevels ?? [];
 	const root = useRef<HTMLDivElement>(null);
@@ -92,11 +94,11 @@ export function PluginThinkingPicker({ model, value, onChange, disabled, onError
 		return () => { off?.(); if (commandRef) commandRef.current = null; };
 	});
 	return <div ref={root} className="relative inline-flex" data-plugin-thinking-picker="">
-		<ModelPickerPill disabled={disabled || !model} aria-label="Thinking" aria-expanded={open} onClick={() => setOpen(!open)}>
-			{value === undefined ? "—" : THINKING_LABEL[value] ?? value}
+		<ModelPickerPill disabled={disabled || !model} aria-label={t("chat.models.thinking")} aria-expanded={open} onClick={() => setOpen(!open)}>
+			{thinkingLevelLabel(value, t)}
 		</ModelPickerPill>
 		{open && !disabled && <MenuShell anchorRef={root} preferredSide="up" testid="plugin-thinking-menu" onClose={() => { close(); return "closed"; }} menuClass="flex w-44 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl">
-			<ThinkingMenuList levels={levels} effectiveLevel={value} onPick={(level) => pick(level as ThinkingLevel)} empty={catalog ? "No thinking levels." : "Loading…"} />
+			<ThinkingMenuList levels={levels} effectiveLevel={value} onPick={(level) => pick(level as ThinkingLevel)} empty={catalog ? t("chat.models.noThinkingLevelsShort") : t("common.loading")} />
 			{error && <div role="alert" className="text-destructive">{error}</div>}
 		</MenuShell>}
 	</div>;

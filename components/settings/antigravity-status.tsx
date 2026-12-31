@@ -1,21 +1,37 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import { ANTIGRAVITY_MINIMUM_VERSION, type AntigravityStatus, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { checkAntigravityStatus } from "@/components/model-catalog";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "./controls";
 
-export function antigravityStatusLabel(status: AntigravityStatus | null): string {
+export function antigravityStatusLabel(status: AntigravityStatus | null, t?: Translate): string {
 	switch (status?.state) {
-		case "not-found": return "Not found";
-		case "meets-minimum": return `Version ${status.version} · ${status.modelCount === undefined ? "meets minimum" : `${status.modelCount} ${status.modelCount === 1 ? "model" : "models"} discovered`}`;
-		case "update-required": return `Version ${status.version} · update required`;
-		default: return "Version could not be checked";
+		case "not-found": return t ? t("settingsMore.integration.notFound") : "Not found";
+		case "meets-minimum":
+			if (status.modelCount === undefined) {
+				return t
+					? t("settingsMore.antigravity.meetsMinimum", { version: status.version ?? "" })
+					: `Version ${status.version} · meets minimum`;
+			}
+			return t
+				? t(status.modelCount === 1 ? "settingsMore.antigravity.modelsDiscoveredOne" : "settingsMore.antigravity.modelsDiscoveredOther", {
+					version: status.version ?? "",
+					count: status.modelCount,
+				})
+				: `Version ${status.version} · ${status.modelCount} ${status.modelCount === 1 ? "model" : "models"} discovered`;
+		case "update-required": return t
+			? t("settingsMore.integration.versionUpdateRequired", { version: status.version ?? "" })
+			: `Version ${status.version} · update required`;
+		default: return t ? t("settingsMore.integration.versionUnchecked") : "Version could not be checked";
 	}
 }
 
 export function AntigravityInstallationStatus() {
+	const { t } = useI18n();
 	const [enabled, setEnabled] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -41,9 +57,9 @@ export function AntigravityInstallationStatus() {
 				setError(null);
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not load Antigravity settings.");
+			if (!controller.signal.aborted) setError(t("settingsMore.antigravity.loadFailed"));
 		}
-	}, []);
+	}, [t]);
 	useEffect(() => {
 		void read();
 		return () => { settingsRead.current?.abort(); settingsWrite.current?.abort(); };
@@ -71,7 +87,7 @@ export function AntigravityInstallationStatus() {
 				notifySettingsSaved("antigravity");
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not save Antigravity settings.");
+			if (!controller.signal.aborted) setError(t("settingsMore.antigravity.saveFailed"));
 		} finally {
 			if (!controller.signal.aborted) setSaving(false);
 		}
@@ -106,13 +122,13 @@ export function AntigravityInstallationStatus() {
 		{error && <p role="alert" className="text-xs text-error">{error}</p>}
 		{enabled && <>
 			<div className="flex flex-wrap items-center gap-3">
-				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : antigravityStatusLabel(status)}</span>
-				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">Check again</Button>
+				<span role="status" className="text-xs text-muted-foreground">{busy ? t("settingsMore.integration.checking") : antigravityStatusLabel(status, t)}</span>
+				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh(true)} data-testid="antigravity-check-again">{t("settingsMore.integration.checkAgain")}</Button>
 			</div>
 			{!busy && status?.catalogError && <p role="alert" className="text-xs text-error">{status.catalogError}</p>}
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and sign in to Antigravity CLI (agy) in your terminal, then select a model in Models.</strong> LearnHarness starts it on demand; no background process required.</p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Checks version and discovers models without inference—not a guarantee of quota or successful inference. Antigravity controls billing. Requires v{ANTIGRAVITY_MINIMUM_VERSION}+. <a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Antigravity uses its native tool permissions. Actions already allowed by the CLI may not request LearnHarness approval.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">{t("settingsMore.antigravity.installSteps")}</strong>{" "}{t("settingsMore.integration.startsOnDemand")}</p>
+			<p className="text-xs leading-relaxed text-muted-foreground">{t("settingsMore.antigravity.checkScope")}{" "}{t("settingsMore.antigravity.requiresVersion", { version: ANTIGRAVITY_MINIMUM_VERSION })}{" "}<a href="https://antigravity.google/docs/getting-started" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t("settingsMore.integration.setupLink")}</a></p>
+			<p className="text-xs leading-relaxed text-muted-foreground">{t("settingsMore.antigravity.permissions")}</p>
 		</>}
 	</div>;
 }

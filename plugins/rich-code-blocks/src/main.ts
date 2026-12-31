@@ -1,9 +1,11 @@
 import type { PluginFrontendContext, PluginSettingsSchema, PluginWidgetHandle } from "learnharness-plugin-api";
-import { FAMILIES, LABELS, LANGUAGES, parseSettings, type Family, type Settings } from "./contract.ts";
+import { FAMILIES, familyLabel, LANGUAGES, parseSettings, type Family, type Settings } from "./contract.ts";
 import { RenderService } from "./render.ts";
+import { localizeError, normalizeLocale } from "./i18n.ts";
 
 export async function activate(ctx: PluginFrontendContext): Promise<() => void> {
-  const rendering = new RenderService();
+  const locale = normalizeLocale((ctx as PluginFrontendContext & { readonly locale?: unknown }).locale);
+  const rendering = new RenderService(locale);
   let current: Settings | undefined;
   let registration: PluginWidgetHandle<PluginSettingsSchema> | undefined;
   const renderers = new Map<Family, () => void>();
@@ -11,15 +13,17 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
   let disposed = false;
   let resync: Promise<void> = Promise.resolve();
   const rows = (settings: Settings): PluginSettingsSchema["rows"] => FAMILIES.map(family => ({
-    key: family, type: "toggle" as const, label: LABELS[family], value: settings[family],
+    key: family, type: "toggle" as const, label: familyLabel(family, locale), value: settings[family],
     async onChange(enabled: boolean) {
-      const accepted = await ctx.call("set-family", { family, enabled });
-      if (!disposed && !ctx.signal.aborted) apply(accepted);
+      try {
+        const accepted = await ctx.call("set-family", { family, enabled });
+        if (!disposed && !ctx.signal.aborted) apply(accepted);
+      } catch (error) { throw localizeError(locale, error); }
     },
   }));
   function apply(value: unknown): void {
     if (disposed || ctx.signal.aborted) return;
-    const next = parseSettings(value);
+    const next = parseSettings(value, locale);
     if (current && next.revision <= current.revision) return;
     const familiesChanged = !current || FAMILIES.some(family => current![family] !== next[family]);
     current = next;
@@ -39,7 +43,10 @@ export async function activate(ctx: PluginFrontendContext): Promise<() => void> 
     // A reconnect needs a fresh read after any older in-flight snapshot, not a
     // join to a read captured before notifications were lost. No standing polling.
     const task = resync.catch(() => {}).then(async () => {
-      if (!disposed && !ctx.signal.aborted) apply(await ctx.call("get-settings"));
+      if (!disposed && !ctx.signal.aborted) {
+        try { apply(await ctx.call("get-settings")); }
+        catch (error) { throw localizeError(locale, error); }
+      }
     });
     resync = task;
     return task;

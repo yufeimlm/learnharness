@@ -34,3 +34,12 @@ it("ordinary, custom question/problem and unavailable inputs start blank", () =>
     assert.equal(referenceFor({ type, input: { payload: { secret: true } } } as unknown as PluginSessionViewInput), undefined);
   }
 });
+it("Chinese references localize labels and synthetic extras but preserve supplied content", () => {
+  const reference = referenceFor(input(), "zh-CN")!;
+  assert.equal(reference.label, "检测题");
+  assert.equal(reference.multiple, false);
+  assert.equal(reference.extra, "我不知道");
+  assert.equal(reference.question, "$x^2$?");
+  assert.equal(reference.context, "**Context**");
+  assert.deepEqual(reference.options, [{ label: "$b$" }, { label: "$a$" }]);
+});

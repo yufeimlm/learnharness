@@ -7,6 +7,7 @@ import {
 	validateChatSettings,
 } from "@/src/server";
 import type { ChatSettings } from "@/src/core";
+import { errorResponse } from "@/src/server";
 
 /**
  * The per-chat model control (model-control wave): replace-whole settings —
@@ -26,15 +27,15 @@ import type { ChatSettings } from "@/src/core";
  */
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	if (!getChat(id)) return Response.json({ error: "Not found" }, { status: 404 });
+	if (!getChat(id)) return errorResponse(404, "not_found", "Not found");
 
 	const body = await req.json().catch(() => null);
 	const parsed = parseSettingsBody(body);
-	if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
+	if (!parsed.ok) return errorResponse(400, parsed.code ?? "settings_invalid", parsed.error, { params: parsed.params });
 
 	const verdict = validateChatSettings(parsed.settings);
 	if (!verdict.ok) {
-		return Response.json({ error: verdict.error, supported: verdict.supported }, { status: 400 });
+		return errorResponse(400, verdict.code, verdict.error, { params: verdict.params, extra: { supported: verdict.supported } });
 	}
 
 	// Replace-whole persists the validated, level-clamped object — no

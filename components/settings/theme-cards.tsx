@@ -15,12 +15,46 @@
 
 import { useRef, useState } from "react";
 import { CheckIcon, DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import type { MessageKey, Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import { cn } from "@/lib/utils";
 import { exportThemeFile, type AppearanceSettings, type Theme } from "@/src/core";
 
 /** The selected card's frame: a 2px gap in the dialog surface, then a 1px
  *  ring in the theme accent (the check by the name does the rest). */
 const SELECTED_FRAME = "shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--lh-accent)]";
+
+const THEME_ERROR_KEYS: Record<string, MessageKey> = {
+	"body must be JSON": "settingsMore.themes.error.bodyNotJson",
+	"theme must be a JSON object": "settingsMore.themes.error.notObject",
+	"name must be a non-empty string": "settingsMore.themes.error.nameEmpty",
+	"name must contain a letter or digit": "settingsMore.themes.error.nameNoAlnum",
+	"mode must be \"dark\" or \"light\"": "settingsMore.themes.error.mode",
+	"colors must be an object": "settingsMore.themes.error.colorsObject",
+	"name must produce a valid theme id": "settingsMore.themes.error.nameId",
+};
+
+function themeErrorMessage(raw: string, t: Translate): string {
+	const key = THEME_ERROR_KEYS[raw];
+	if (key) return t(key);
+	const color = /^colors\.([A-Za-z0-9_]+) must be a #hex color$/.exec(raw);
+	if (color) return t("settingsMore.themes.error.colorHex", { key: color[1] ?? "" });
+	return raw;
+}
+
+function themeDisplayName(theme: Theme, t: Translate): string {
+	if (!theme.builtin) return theme.name;
+	switch (theme.id) {
+		case "default": return t("settingsMore.themes.name.default");
+		case "ivory": return t("settingsMore.themes.name.ivory");
+		case "pastel": return t("settingsMore.themes.name.pastel");
+		default: return theme.name;
+	}
+}
+
+function themeModeLabel(mode: Theme["mode"], t: Translate): string {
+	return mode === "dark" ? t("settingsMore.themes.modeDark") : t("settingsMore.themes.modeLight");
+}
 
 function Dot({ color, edge }: { color: string; edge?: string }) {
 	return (
@@ -85,6 +119,7 @@ export function ThemeCards({
 	/** After a successful import (the catalog must be re-read). */
 	onImported: (theme: Theme) => void;
 }) {
+	const { t } = useI18n();
 	const fileRef = useRef<HTMLInputElement>(null);
 	const [importError, setImportError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -95,7 +130,7 @@ export function ThemeCards({
 		try {
 			body = JSON.parse(await file.text());
 		} catch {
-			setImportError(`${file.name} is not valid JSON`);
+			setImportError(t("settingsMore.themes.invalidJson", { file: file.name }));
 			return;
 		}
 		setBusy(true);
@@ -107,12 +142,12 @@ export function ThemeCards({
 			});
 			const out = (await res.json().catch(() => ({}))) as { theme?: Theme; error?: string };
 			if (!res.ok || !out.theme) {
-				setImportError(out.error ?? `import failed (${res.status})`);
+				setImportError(out.error ? themeErrorMessage(out.error, t) : t("settingsMore.themes.importHttpFailed", { status: res.status }));
 				return;
 			}
 			onImported(out.theme);
 		} catch {
-			setImportError("import failed (network)");
+			setImportError(t("settingsMore.themes.importNetworkFailed"));
 		} finally {
 			setBusy(false);
 		}
@@ -122,14 +157,16 @@ export function ThemeCards({
 		const res = await fetch(`/api/themes/${encodeURIComponent(theme.id)}`, { method: "DELETE" }).catch(() => null);
 		if (res?.ok) onRemoved(theme);
 	};
+	const activeName = themeDisplayName(active, t);
+	const activeMode = themeModeLabel(active.mode, t);
 
 	return (
 		<div data-testid="row-theme" className="flex flex-col gap-3 py-1">
 			<div className="flex items-end justify-between gap-4">
 				<span className="min-w-0">
-					<span className="block font-prose text-(length:--lh-prose-size)">Theme</span>
+					<span className="block font-prose text-(length:--lh-prose-size)">{t("settingsMore.themes.title")}</span>
 					<span data-testid="theme-hint" className="block text-xs text-muted-foreground/70">
-						{active.name} · {active.mode} · sets every color below
+						{t("settingsMore.themes.hint", { name: activeName, mode: activeMode })}
 					</span>
 				</span>
 				<button
@@ -139,12 +176,13 @@ export function ThemeCards({
 					className="flex h-7 shrink-0 items-center gap-2 rounded-sm border border-border bg-background px-2 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50"
 				>
 					<DownloadIcon className="size-3.5" />
-					Export JSON
+					{t("settingsMore.themes.exportJson")}
 				</button>
 			</div>
 			<div className="grid grid-cols-3 gap-3">
 				{themes.map((theme) => {
 					const selected = theme.id === active.id;
+					const displayName = themeDisplayName(theme, t);
 					return (
 						<div key={theme.id} className="relative min-w-0">
 							<button
@@ -161,17 +199,17 @@ export function ThemeCards({
 								<span className={cn("flex items-center justify-between gap-2", !theme.builtin && "pr-6")}>
 									<span className="flex min-w-0 items-center gap-1.5 font-prose text-base">
 										{selected && <CheckIcon className="size-3.5 shrink-0" strokeWidth={2.5} />}
-										<span className="truncate">{theme.name}</span>
+										<span className="truncate">{displayName}</span>
 									</span>
 									<span className="shrink-0 rounded-sm border border-border px-1.5 font-ui text-xs uppercase tracking-wider text-muted-foreground">
-										{theme.builtin ? theme.mode : "custom"}
+										{theme.builtin ? themeModeLabel(theme.mode, t) : t("settingsMore.themes.custom")}
 									</span>
 								</span>
 							</button>
 							{!theme.builtin && (
 								<button
 									type="button"
-									aria-label={`Remove ${theme.name}`}
+									aria-label={t("settingsMore.themes.removeNamed", { name: displayName })}
 									data-testid={`theme-remove-${theme.id}`}
 									onClick={() => void remove(theme)}
 									className="absolute right-3 bottom-3 flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:text-error"
@@ -190,11 +228,11 @@ export function ThemeCards({
 					className="flex min-h-27 flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-muted-foreground/50 p-3 text-center font-ui text-xs text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<UploadIcon className="size-4" />
-					<span>Import JSON</span>
+					<span>{t("settingsMore.themes.importJson")}</span>
 					{importError ? (
 						<span data-testid="theme-import-error" className="text-error">{importError}</span>
 					) : (
-						<span className="text-muted-foreground/70">name · mode · colors</span>
+						<span className="text-muted-foreground/70">{t("settingsMore.themes.importHint")}</span>
 					)}
 				</button>
 				<input

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ANTIGRAVITY_MINIMUM_VERSION, parseAntigravityVersion, type AntigravityStatus, type ModelCatalogHttpRefreshResponse, type ModelCatalogHttpResponse, type ModelCatalogRefreshOutcome } from "@/src/core";
+import type { Translate } from "@/lib/i18n";
 import { onSettingsSaved } from "@/components/settings-signal";
 
 export const MODEL_CATALOG_LOAD_ERROR = "Model catalog could not be loaded. Check the connection and retry.";
@@ -76,6 +77,22 @@ export const CATALOG_REFRESH_MESSAGES: Record<ModelCatalogRefreshOutcome | "pend
 	"no-providers": "No configured providers support catalog refresh.",
 	failed: "Could not refresh. Your current catalog is still available.",
 };
+
+/** Localized copies of the two exported message tables above. Callers with a
+ *  translator should use these instead of rendering the English constants. */
+export function modelCatalogLoadError(t: Translate): string {
+	return t("chat.models.catalogLoadError");
+}
+
+export function catalogRefreshMessage(t: Translate, outcome: ModelCatalogRefreshOutcome | "pending" | "failed"): string {
+	switch (outcome) {
+		case "pending": return t("chat.models.refreshPending");
+		case "updated": return t("chat.models.refreshUpdated");
+		case "unchanged": return t("chat.models.refreshUnchanged");
+		case "no-providers": return t("chat.models.refreshNoProviders");
+		case "failed": return t("chat.models.refreshFailed");
+	}
+}
 
 /** Explicit user action (Agent settings row or the model menu's no-match
  *  state), separate from ordinary reads/rereads. */

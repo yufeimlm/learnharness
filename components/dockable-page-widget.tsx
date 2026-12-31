@@ -5,6 +5,7 @@ import { FloatingPinButton } from "./floating-window";
 import { isInteractionElementVisible, type InteractionLayer } from "./interaction-layers";
 import type { SurfaceBoundary } from "./plugin-surface-targets";
 import type { PanelIntent } from "./right-panel-layout";
+import { useI18n } from "@/lib/i18n/provider";
 
 let serial = 0;
 const subscribeEmpty = () => () => {};
@@ -219,6 +220,7 @@ export const useWidgetDocked = (dock?: DockablePageWidget) => useSyncExternalSto
 
 export function PageWidgetPin({ dock, title, corner = false }: { dock: DockablePageWidget; title: string; corner?: boolean }) {
 	const available = useSyncExternalStore(dock.subscribeCapacity, dock.available, off);
-	return <FloatingPinButton preserveFocus unavailable={!available} label={`Pin ${title} to right panel`} title={available ? "Pin to side" : "Not enough room for the right panel"}
+	const { t } = useI18n();
+	return <FloatingPinButton preserveFocus unavailable={!available} label={t("residual.widget.pinAria", { title })} title={available ? t("residual.pin.toSide") : t("residual.widget.noRoom")}
 		data-page-widget-pin="" data-page-surface-corner-pin={corner ? "" : undefined} className={corner ? "absolute top-2 z-10" : undefined} onClick={dock.pin} />;
 }

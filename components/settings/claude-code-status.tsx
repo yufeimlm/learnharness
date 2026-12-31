@@ -1,20 +1,27 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import { CLAUDE_CODE_MINIMUM_VERSION, CLAUDE_CODE_MODEL_ALIASES, type ClaudeCodeStatus, type UserSettings } from "@/src/core";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { Button } from "@/components/ui/button";
 import { Toggle } from "./controls";
 
-export function claudeCodeStatusLabel(status: ClaudeCodeStatus | null): string {
+export function claudeCodeStatusLabel(status: ClaudeCodeStatus | null, t?: Translate): string {
 	switch (status?.state) {
-		case "not-found": return "Not found";
-		case "meets-minimum": return `Version ${status.version} · ${CLAUDE_CODE_MODEL_ALIASES.length} model aliases`;
-		case "update-required": return `Version ${status.version} · update required`;
-		default: return "Version could not be checked";
+		case "not-found": return t ? t("settingsMore.integration.notFound") : "Not found";
+		case "meets-minimum": return t
+			? t("settingsMore.claudeCode.meetsMinimum", { version: status.version ?? "", count: CLAUDE_CODE_MODEL_ALIASES.length })
+			: `Version ${status.version} · ${CLAUDE_CODE_MODEL_ALIASES.length} model aliases`;
+		case "update-required": return t
+			? t("settingsMore.integration.versionUpdateRequired", { version: status.version ?? "" })
+			: `Version ${status.version} · update required`;
+		default: return t ? t("settingsMore.integration.versionUnchecked") : "Version could not be checked";
 	}
 }
 
 export function ClaudeCodeInstallationStatus() {
+	const { t } = useI18n();
 	const [enabled, setEnabled] = useState(false);
 	const [loaded, setLoaded] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -40,9 +47,9 @@ export function ClaudeCodeInstallationStatus() {
 				setError(null);
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not load Claude Code settings.");
+			if (!controller.signal.aborted) setError(t("settingsMore.claudeCode.loadFailed"));
 		}
-	}, []);
+	}, [t]);
 	useEffect(() => {
 		void read();
 		return () => { settingsRead.current?.abort(); settingsWrite.current?.abort(); };
@@ -66,7 +73,7 @@ export function ClaudeCodeInstallationStatus() {
 				notifySettingsSaved("claudeCode");
 			}
 		} catch {
-			if (!controller.signal.aborted) setError("Could not save Claude Code settings.");
+			if (!controller.signal.aborted) setError(t("settingsMore.claudeCode.saveFailed"));
 		} finally {
 			if (!controller.signal.aborted) setSaving(false);
 		}
@@ -106,12 +113,12 @@ export function ClaudeCodeInstallationStatus() {
 		{error && <p role="alert" className="text-xs text-error">{error}</p>}
 		{enabled && <>
 			<div className="flex flex-wrap items-center gap-3">
-				<span role="status" className="text-xs text-muted-foreground">{busy ? "Checking…" : claudeCodeStatusLabel(status)}</span>
-				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">Check again</Button>
+				<span role="status" className="text-xs text-muted-foreground">{busy ? t("settingsMore.integration.checking") : claudeCodeStatusLabel(status, t)}</span>
+				<Button type="button" size="xs" variant="outline" className="cursor-pointer disabled:cursor-not-allowed" disabled={busy} onClick={() => void refresh()} data-testid="claude-code-check-again">{t("settingsMore.integration.checkAgain")}</Button>
 			</div>
-			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">Install and authenticate Claude Code in your terminal, then select a model in Models.</strong> LearnHarness starts it on demand; no background process required.</p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Checks version only—not authentication, model access, or quota. Claude Code controls billing. Requires v{CLAUDE_CODE_MINIMUM_VERSION}+. <a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Setup ↗</a></p>
-			<p className="text-xs leading-relaxed text-muted-foreground">Independently verify factual AI claims; they may be inaccurate, incomplete, misleading or outdated.</p>
+			<p className="text-xs leading-relaxed text-muted-foreground"><strong className="font-medium">{t("settingsMore.claudeCode.installSteps")}</strong>{" "}{t("settingsMore.integration.startsOnDemand")}</p>
+			<p className="text-xs leading-relaxed text-muted-foreground">{t("settingsMore.claudeCode.checkScope")}{" "}{t("settingsMore.claudeCode.requiresVersion", { version: CLAUDE_CODE_MINIMUM_VERSION })}{" "}<a href="https://code.claude.com/docs/en/setup" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t("settingsMore.integration.setupLink")}</a></p>
+			<p className="text-xs leading-relaxed text-muted-foreground">{t("settingsMore.claudeCode.disclaimer")}</p>
 		</>}
 	</div>;
 }

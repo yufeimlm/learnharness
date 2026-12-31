@@ -47,6 +47,11 @@ import { notifySettingsSaved } from "@/components/settings-signal";
 import { DictationLanguageSetting } from "@/components/dictation-language";
 import { useDictationLanguage } from "@/components/dictation-preference";
 import { CustomDictationSettings, DictationEngineSetting, GroqDictationModelSetting, ParakeetDictationSettings } from "./dictation-settings";
+import { createTranslator, type MessageKey, type Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
+import { formatApiError } from "@/lib/api-errors";
+
+const translateEnglish = createTranslator("en");
 
 /** One pi-ai provider with plain API-key auth (the Platform seam —
  *  derived from pi-ai's own env-key table; no drift possible). */
@@ -71,9 +76,9 @@ interface CustomStatus {
 	keyPresent: boolean;
 }
 
-async function readCustomStatus(inspectKey = false): Promise<CustomStatus> {
+async function readCustomStatus(inspectKey = false, loadErrorMessage = translateEnglish("settings.keys.customLoadError")): Promise<CustomStatus> {
 	const response = await fetch(`/api/custom-provider${inspectKey ? "?authMode=apiKey" : ""}`);
-	if (!response.ok) throw new Error("Unable to load custom configuration.");
+	if (!response.ok) throw new Error(loadErrorMessage);
 	const cp = await response.json() as Partial<CustomStatus>;
 	return { keyReuseRequired: Boolean(cp.keyReuseRequired), revision: response.headers.get("etag") ?? "", authMode: cp.authMode ?? "keyless", keySource: cp.keySource ?? "none", baseUrl: cp.baseUrl ?? "", models: cp.models ?? [], overrides: cp.overrides ?? {}, manualModels: cp.manualModels ?? [], keyPresent: Boolean(cp.keyPresent) };
 }
@@ -156,11 +161,11 @@ export function providerKeyLabel(id: string, providers: readonly ProviderKeyInfo
 
 /** The minimal status line, e.g. "…ab12 · 64 chars" (" · env" marks an
  *  environment-owned value — the row itself is read-only then). Pure. */
-export function keyStatusLine(status: AuthKeyStatus): string {
-	if (!status.present || !status.masked) return "not set";
+export function keyStatusLine(status: AuthKeyStatus, t: Translate = translateEnglish): string {
+	if (!status.present || !status.masked) return t("settings.keys.statusNotSet");
 	const tail = status.masked.replace(/ \((\d+) chars\)$/, "");
 	const chars = status.masked.match(/\((\d+) chars\)$/)?.[1] ?? "?";
-	return `${tail} · ${chars}${status.source === "env" ? " · env" : ""}`;
+	return `${tail} · ${chars}${status.source === "env" ? ` · ${t("settings.keys.statusEnv")}` : ""}`;
 }
 
 /** One table row: label left, tiny docs link + status right. Writable
@@ -195,6 +200,7 @@ function KeyTableRow({
 	onCancel: () => void;
 	testid: string;
 }) {
+	const { t } = useI18n();
 	const envOwned = status.source === "env";
 	const [value, setValue] = useState("");
 	const [error, setError] = useState<string | null>(null);
@@ -238,8 +244,8 @@ function KeyTableRow({
 						onKeyDown={(e) => {
 							if (e.key === "Enter") void save();
 						}}
-						placeholder="Paste key…"
-						aria-label={`${label} key`}
+						placeholder={t("settings.keys.pastePlaceholder")}
+						aria-label={t("settings.keys.keyInputAria", { label })}
 						data-testid={`${testid}-input`}
 						disabled={busy}
 						autoFocus
@@ -252,7 +258,7 @@ function KeyTableRow({
 						data-testid={`${testid}-save`}
 						className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 					>
-						Save
+						{t("common.save")}
 					</button>
 					<button
 						type="button"
@@ -261,7 +267,7 @@ function KeyTableRow({
 						data-testid={`${testid}-cancel`}
 						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 					>
-						Cancel
+						{t("common.cancel")}
 					</button>
 					{status.present && status.source === "file" && onDelete && (
 						<button
@@ -271,7 +277,7 @@ function KeyTableRow({
 							data-testid={`${testid}-delete`}
 							className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
 						>
-							Delete
+							{t("common.delete")}
 						</button>
 					)}
 				</div>
@@ -306,11 +312,11 @@ function KeyTableRow({
 							onClick={(e) => e.stopPropagation()}
 							className="text-[10px] text-muted-foreground/60 underline-offset-2 hover:text-foreground hover:underline"
 						>
-							key ↗
+							{t("settings.keys.getKey")}
 						</a>
 					)}
 					<span data-testid={`${testid}-status`} className="font-mono text-[11px] text-muted-foreground">
-						{keyStatusLine(status)}
+						{keyStatusLine(status, t)}
 					</span>
 				</span>
 			</button>
@@ -332,6 +338,7 @@ function AddProviderRow({
 	addable: ProviderKeyInfo[];
 	onPick: (p: ProviderKeyInfo) => void;
 }) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const anchorRef = useRef<HTMLDivElement>(null);
 	const interactions = useInteractionLayers();
@@ -358,7 +365,7 @@ function AddProviderRow({
 				onClick={() => setOpen((v) => !v)}
 				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left font-ui text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
 			>
-				<span>+ Add a provider</span>
+				<span>{t("settings.keys.addProvider")}</span>
 				{addable.length > 0 && <span className="font-mono text-[11px]">{addable.length}</span>}
 			</button>
 			{open && (
@@ -385,10 +392,10 @@ function AddProviderRow({
 }
 
 const DICTATION_KEY_ROWS = [
-	{ engine: "deepgram", id: "DEEPGRAM_API_KEY", row: "DEEPGRAM_API_KEY", label: "Deepgram API key", testid: "key-deepgram_api_key" },
-	{ engine: "openai", id: "OPENAI_API_KEY", row: "dictation:OPENAI_API_KEY", label: "OpenAI API key", testid: "dictation-key-openai" },
-	{ engine: "groq", id: "GROQ_API_KEY", row: "dictation:GROQ_API_KEY", label: "Groq API key", testid: "dictation-key-groq" },
-] as const;
+	{ engine: "deepgram", id: "DEEPGRAM_API_KEY", row: "DEEPGRAM_API_KEY", labelKey: "settings.keys.dictation.deepgramKey", testid: "key-deepgram_api_key" },
+	{ engine: "openai", id: "OPENAI_API_KEY", row: "dictation:OPENAI_API_KEY", labelKey: "settings.keys.dictation.openaiKey", testid: "dictation-key-openai" },
+	{ engine: "groq", id: "GROQ_API_KEY", row: "dictation:GROQ_API_KEY", labelKey: "settings.keys.dictation.groqKey", testid: "dictation-key-groq" },
+] as const satisfies readonly { engine: "deepgram" | "openai" | "groq"; id: string; row: string; labelKey: MessageKey; testid: string }[];
 const CUSTOM_DICTATION_ROW = "dictation:custom";
 const isDictationEditor = (row: string | null) => row === CUSTOM_DICTATION_ROW || DICTATION_KEY_ROWS.some(item => item.row === row);
 
@@ -401,6 +408,7 @@ export function KeysSection({
 }: {
 	initialRow?: string;
 }) {
+	const { t, locale } = useI18n();
 	const { section: dictation, selectedEngine: engine, load: loadDictationConfig } = useDictationLanguage();
 	const [statuses, setStatuses] = useState<AuthKeyStatus[] | null>(null);
 	const [providers, setProviders] = useState<ProviderKeyInfo[] | undefined>(undefined);
@@ -490,10 +498,15 @@ export function KeysSection({
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ value }),
 		}).catch(() => null);
-		if (!res) return "Could not confirm save. Check your connection and try again.";
+		if (!res) return t("settings.keys.saveConfirmFailed");
 		if (!res.ok) {
-			const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-			return typeof body?.error === "string" ? body.error : `Save failed (${res.status})`;
+			const body = await res.json().catch(() => null);
+			return formatApiError({
+				locale, t, body, status: res.status,
+				fallbackKey: "errors.fallback.keySave",
+				legacyFallbackKey: "settings.keys.saveFailedStatus",
+				params: { key: id },
+			});
 		}
 		await reload();
 		// The cross-surface keys signal (zero-keys wave): the zero-keys pill,
@@ -505,10 +518,15 @@ export function KeysSection({
 
 	async function deleteKey(id: string): Promise<string | null> {
 		const res = await fetch(`/api/keys/${id}`, { method: "DELETE" }).catch(() => null);
-		if (!res) return "Could not confirm deletion. Check your connection and try again.";
+		if (!res) return t("settings.keys.deleteConfirmFailed");
 		if (!res.ok) {
-			const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
-			return typeof body?.error === "string" ? body.error : `Delete failed (${res.status})`;
+			const body = await res.json().catch(() => null);
+			return formatApiError({
+				locale, t, body, status: res.status,
+				fallbackKey: "errors.fallback.keyDelete",
+				legacyFallbackKey: "settings.keys.deleteFailedStatus",
+				params: { key: id },
+			});
 		}
 		await reload();
 		notifySettingsSaved("keys");
@@ -519,7 +537,15 @@ export function KeysSection({
 	 *  deleteKey: fire, re-read, broadcast so the catalog narrows everywhere. */
 	async function disconnectCustom(revision: string): Promise<string | null> {
 		const res = await fetch("/api/custom-provider", { method: "DELETE", headers: { "content-type": "application/json", "if-match": revision }, body: JSON.stringify({}) }).catch(() => null);
-		if (!res?.ok) return res ? ((await res.json().catch(() => ({}))).error ?? "Disconnect failed.") : "Disconnect failed. Check your connection.";
+		if (!res?.ok) {
+			if (!res) return t("settings.keys.disconnectFailedConnection");
+			const body = await res.json().catch(() => null);
+			return formatApiError({
+				locale, t, body, status: res.status,
+				fallbackKey: "errors.fallback.customSave",
+				legacyFallbackKey: "settings.keys.disconnectFailed",
+			});
+		}
 		discardCustomEditor();
 		await reload();
 		notifySettingsSaved("keys");
@@ -527,11 +553,12 @@ export function KeysSection({
 	}
 
 	if (loading || statuses === null) {
-		return <p className="px-6 py-5 text-xs text-muted-foreground/70">Loading keys…</p>;
+		return <p className="px-6 py-5 text-xs text-muted-foreground/70">{t("settings.keys.loading")}</p>;
 	}
 
 	const { providerRows, toolRows, unknownRows, addable } = classifyKeys(statuses, providers);
 	const deepgram = toolRows.find(status => status.id === "DEEPGRAM_API_KEY")!;
+	const deepgramHint = t("settings.keys.dictation.deepgramHint").split("{link}");
 
 
 	async function saveNewProvider(p: ProviderKeyInfo, value: string) {
@@ -545,7 +572,7 @@ export function KeysSection({
 
 	return (
 		<div ref={editorScopeRef} className="contents">
-			<SettingsGroup label="Model API keys" testid="group-provider-keys">
+			<SettingsGroup label={t("settings.keys.modelApiKeys")} testid="group-provider-keys">
 				{providerRows.map((status) => (
 					<KeyTableRow
 						key={status.id}
@@ -601,7 +628,7 @@ export function KeysSection({
 				)}
 				{providers !== undefined && (
 					<AddProviderRow
-						addable={custom?.baseUrl ? addable : [...addable, CUSTOM_PROVIDER_INFO]}
+						addable={custom?.baseUrl ? addable : [...addable, { ...CUSTOM_PROVIDER_INFO, label: t("settings.keys.customEndpoint") }]}
 						onPick={(p) => {
 							setOpenRow(row => isDictationEditor(row) ? null : row);
 							setAddError(null);
@@ -633,21 +660,21 @@ export function KeysSection({
 				</div>}
 			</SettingsGroup>
 
-			<SettingsGroup label="Subscriptions" testid="group-subscriptions">
+			<SettingsGroup label={t("settings.keys.subscriptions")} testid="group-subscriptions">
 				<SubscriptionConnections />
 			</SettingsGroup>
 
-			<SettingsGroup label="External CLI" testid="group-external-cli">
+			<SettingsGroup label={t("settings.keys.externalCli")} testid="group-external-cli">
 				<ClaudeCodeInstallationStatus />
 				<AntigravityInstallationStatus />
 			</SettingsGroup>
 
-			<SettingsGroup label="Dictation" testid="group-dictation">
+			<SettingsGroup label={t("settings.keys.dictation")} testid="group-dictation">
 				<DictationEngineSetting />
 				{DICTATION_KEY_ROWS.map(item => {
 					const status = item.engine === "deepgram" ? deepgram : statuses.find(value => value.id === item.id) ?? { id: item.id, info: null, present: false, masked: null, source: "none" as const, shadowedByEnv: false };
 					return <KeyTableRow key={item.row} visible={engine === item.engine}
-						label={status.info?.label ?? item.label} docsUrl={status.info?.docsUrl} status={status}
+						label={status.info?.label ?? t(item.labelKey)} docsUrl={status.info?.docsUrl} status={status}
 						expanded={openRow === item.row} onToggle={() => toggleDictationEditor(item.row)}
 						onSave={async value => { const err = await saveKey(item.id, value); if (!err) foldDictationEditor(item.row); return err; }}
 						onCancel={() => foldDictationEditor(item.row)} onDelete={() => deleteKey(item.id)} testid={item.testid}
@@ -659,12 +686,12 @@ export function KeysSection({
 					{engine === "groq" && <GroqDictationModelSetting />}
 					<DictationLanguageSetting />
 					{engine === "deepgram" && <p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
-						Create a <a href="https://console.deepgram.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">Deepgram API key</a> with the Member role or higher, then add it above.
+						{deepgramHint[0]}<a href="https://console.deepgram.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t("settings.keys.dictation.deepgramKey")}</a>{deepgramHint[1]}
 					</p>}
-					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">Audio is sent to {engine === "openai" ? "OpenAI" : "Groq"} using your API key.</p>}
+					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">{t("settings.keys.dictation.audioSent", { provider: engine === "openai" ? "OpenAI" : "Groq" })}</p>}
 				</>}
 			</SettingsGroup>
-			<SettingsGroup label="Search" testid="group-search">
+			<SettingsGroup label={t("settings.keys.search")} testid="group-search">
 				{toolRows.filter(status => status.id !== "DEEPGRAM_API_KEY").map((status) => (
 					<KeyTableRow
 						key={status.id}
@@ -705,6 +732,7 @@ function AddProviderEditor({
 	onCancel: () => void;
 	error: string | null;
 }) {
+	const { t } = useI18n();
 	const [value, setValue] = useState("");
 	const inputRef = useRef<HTMLInputElement>(null);
 	const interactions = useInteractionLayers();
@@ -721,8 +749,8 @@ function AddProviderEditor({
 				onKeyDown={(e) => {
 					if (e.key === "Enter" && value.trim()) onSave(value);
 				}}
-				placeholder="Paste key…"
-				aria-label={`${provider.label} key`}
+				placeholder={t("settings.keys.pastePlaceholder")}
+				aria-label={t("settings.keys.keyInputAria", { label: provider.label })}
 				data-testid={`key-${provider.id}-input`}
 				autoFocus={active}
 				className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
@@ -734,7 +762,7 @@ function AddProviderEditor({
 				data-testid={`key-${provider.id}-save`}
 				className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 			>
-				Save
+				{t("common.save")}
 			</button>
 			<button
 				type="button"
@@ -742,7 +770,7 @@ function AddProviderEditor({
 				data-testid={`key-${provider.id}-cancel`}
 				className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 			>
-				Cancel
+				{t("common.cancel")}
 			</button>
 			{error && (
 				<p role="alert" className="w-full pl-0 text-xs text-error" data-testid={`key-${provider.id}-error`}>
@@ -756,14 +784,15 @@ function AddProviderEditor({
 /** One donor editor for first setup and Settings; setup omits offline pin and
  * disconnect controls, while authentication/revisions/manual IDs stay identical. */
 export function CustomEndpointSetup({ onSaved }: { onSaved: () => void | Promise<void> }) {
+	const { t } = useI18n();
 	const [status, setStatus] = useState<CustomStatus | null>(null);
 	const [error, setError] = useState(false);
 	async function reload() {
-		try { setStatus(await readCustomStatus()); setError(false); }
+		try { setStatus(await readCustomStatus(false, t("settings.keys.customLoadError"))); setError(false); }
 		catch { setError(true); }
 	}
 	useEffect(() => { void reload(); }, []);
-	if (!status || error) return <div className="text-xs">{error ? "Unable to load custom configuration." : "Loading custom configuration…"}{error && <button onClick={() => void reload()}>Retry</button>}</div>;
+	if (!status || error) return <div className="text-xs">{error ? t("settings.keys.customLoadError") : t("settings.keys.customLoading")}{error && <button onClick={() => void reload()}>{t("common.retry")}</button>}</div>;
 	return <CustomEndpointEditor key={status.revision} setup revision0={status.revision} authMode0={status.authMode} keySource0={status.keySource} keyReuseRequired0={status.keyReuseRequired} baseUrl0={status.baseUrl} keyPresent={status.keyPresent} models={status.models} overrides={status.overrides} manualModels0={status.manualModels} onSaved={onSaved} onPinsSaved={reload} onReload={reload} onCancel={reload} />;
 }
 
@@ -777,8 +806,11 @@ function CustomEndpointRow({
 	expanded: boolean;
 	onToggle: () => void;
 }) {
+	const { t } = useI18n();
 	const count = status.models.length;
-	const line = `${status.baseUrl} · ${count} model${count === 1 ? "" : "s"} · ${status.authMode === "keyless" ? "keyless" : status.keyPresent ? "API key" : "API key missing"}`;
+	const models = count === 1 ? t("settings.keys.customModelCountOne", { count }) : t("settings.keys.customModelCountOther", { count });
+	const auth = status.authMode === "keyless" ? t("settings.keys.authKeyless") : status.keyPresent ? t("settings.keys.authApiKey") : t("settings.keys.authApiKeyMissing");
+	const line = t("settings.keys.customEndpointLine", { baseUrl: status.baseUrl, models, auth });
 	return (
 		<div data-testid="custom-endpoint-row">
 			<button
@@ -788,7 +820,7 @@ function CustomEndpointRow({
 				onClick={onToggle}
 				className="flex w-full items-center justify-between gap-3 rounded-sm px-1 py-1.5 text-left cursor-pointer transition-colors hover:bg-accent/50"
 			>
-				<span className="font-ui text-xs text-foreground">Custom endpoint</span>
+				<span className="font-ui text-xs text-foreground">{t("settings.keys.customEndpoint")}</span>
 				<span data-testid="custom-endpoint-status" className="max-w-[60%] truncate font-mono text-[11px] text-muted-foreground">
 					{line}
 				</span>
@@ -874,6 +906,7 @@ function CustomEndpointEditor({
 	onCancel: () => void;
 	onDelete?: (revision: string) => Promise<string | null>;
 }) {
+	const { t, locale } = useI18n();
 	const baseUrlRef = useRef<HTMLInputElement>(null);
 	const interactions = useOptionalInteractionLayers();
 	useEffect(() => {
@@ -896,10 +929,10 @@ function CustomEndpointEditor({
 			setKeyPresent(status.keyPresent);
 			setKeyReuseRequired(status.keyReuseRequired);
 			if (status.keySource === "env") setKey("");
-		}).catch(() => { if (!cancelled) setError("Unable to inspect effective key. Reload configuration and retry."); })
+		}).catch(() => { if (!cancelled) setError(t("settings.keys.inspectKeyFailed")); })
 			.finally(() => { if (!cancelled) setAuthLoading(false); });
 		return () => { cancelled = true; };
-	}, [authMode]);
+	}, [authMode, t]);
 	const [baseUrl, setBaseUrl] = useState(baseUrl0);
 	const [key, setKey] = useState("");
 	const [keyTouched, setKeyTouched] = useState(false);
@@ -920,6 +953,8 @@ function CustomEndpointEditor({
 		setDrafts((prev) => ({ ...prev, [m.id]: { ...draftOf(m), ...patch } }));
 	const current = Object.fromEntries(models.map((m) => [m.id, draftOf(m)])) as Record<string, PinDraft>;
 	const dirty = JSON.stringify(pinsPayload(current)) !== baseline;
+	const pinSource = (draftValue: string, reported: number | null | undefined, fallback: number) =>
+		draftValue.trim() ? t("settings.keys.pin.user") : reported ? t("settings.keys.pin.reported", { value: reported }) : t("settings.keys.pin.fallback", { value: fallback });
 
 	async function savePins() {
 		if (pinsBusy || busy || !dirty) return;
@@ -931,8 +966,14 @@ function CustomEndpointEditor({
 			body: JSON.stringify({ overrides: pinsPayload(current) }),
 		}).catch(() => null);
 		if (!res || !res.ok) {
-			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
-			setPinsError(res ? (b?.error ?? `Save failed (${res.status})`) : "Save failed. Check your connection.");
+			const body = await res?.json().catch(() => null);
+			setPinsError(res
+				? formatApiError({
+					locale, t, body, status: res.status,
+					fallbackKey: "errors.fallback.customSave",
+					legacyFallbackKey: "settings.keys.saveFailedStatus",
+				})
+				: t("settings.keys.pinSaveFailedNetwork"));
 			setPinsBusy(false);
 			return;
 		}
@@ -956,8 +997,14 @@ function CustomEndpointEditor({
 			body: JSON.stringify({ baseUrl, authMode, reuseKey, manualModels, ...(authMode === "apiKey" && keyTouched && key.trim() && keySource !== "env" ? { key } : {}) }),
 		}).catch(() => null);
 		if (!res || !res.ok) {
-			const b = (await res?.json().catch(() => ({}))) as { error?: string } | undefined;
-			setError(res ? (b?.error ?? `Connect failed (${res.status})`) : "Connect failed. Check your connection.");
+			const body = await res?.json().catch(() => null);
+			setError(res
+				? formatApiError({
+					locale, t, body, status: res.status,
+					fallbackKey: "errors.fallback.customSave",
+					legacyFallbackKey: "settings.keys.connectFailedStatus",
+				})
+				: t("settings.keys.connectFailedNetwork"));
 			setBusy(false);
 			return;
 		}
@@ -968,14 +1015,14 @@ function CustomEndpointEditor({
 	return (
 		<div data-testid="custom-endpoint-editor" className="flex flex-col gap-2 rounded-sm px-1 py-1.5">
 			<div className="flex items-center gap-2">
-				<span className="shrink-0 font-ui text-xs text-foreground">Custom endpoint</span>
+				<span className="shrink-0 font-ui text-xs text-foreground">{t("settings.keys.customEndpoint")}</span>
 				<input
 					ref={baseUrlRef}
 					type="text"
 					value={baseUrl}
 					onChange={(e) => setBaseUrl(e.target.value)}
-					placeholder="Base URL, e.g. http://localhost:11434/v1"
-					aria-label="Custom endpoint base URL"
+					placeholder={t("settings.keys.baseUrlPlaceholder")}
+					aria-label={t("settings.keys.baseUrlAria")}
 					data-testid="custom-baseurl-input"
 					disabled={busy}
 					autoFocus={active}
@@ -986,19 +1033,19 @@ function CustomEndpointEditor({
 				type="text"
 				value={manualModels}
 				onChange={(e) => setManualModels(e.target.value)}
-				placeholder="Model IDs, comma-separated — optional, needed when the endpoint has no /models list"
-				aria-label="Custom endpoint model IDs"
+				placeholder={t("settings.keys.modelIdsPlaceholder")}
+				aria-label={t("settings.keys.modelIdsAria")}
 				data-testid="custom-models-input"
 				disabled={busy}
 				className="h-7 min-w-0 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 			/>
-			<div className="flex items-center gap-2 text-xs">Authentication
-				<ThinSelect ariaLabel="Custom endpoint authentication" testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy}
-					options={[{ value: "keyless", label: "Keyless" }, { value: "apiKey", label: "API key" }]}
+			<div className="flex items-center gap-2 text-xs">{t("settings.keys.authentication")}
+				<ThinSelect ariaLabel={t("settings.keys.authAria")} testid="custom-auth-mode" value={authMode} disabled={busy || pinsBusy}
+					options={[{ value: "keyless", label: t("settings.keys.keyless") }, { value: "apiKey", label: t("settings.keys.authApiKey") }]}
 					onChange={value => { setAuthMode(value); setReuseKey(false); }} />
 			</div>
-			{authMode === "apiKey" && keySource === "env" && <p className="text-[11px] text-muted-foreground" data-testid="custom-env-owned">Environment supplies the effective key. Change the environment to replace it.</p>}
-			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="text-[11px]"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> Allow reuse of the effective existing key for this URL</label>}
+			{authMode === "apiKey" && keySource === "env" && <p className="text-[11px] text-muted-foreground" data-testid="custom-env-owned">{t("settings.keys.envKeyNote")}</p>}
+			{authMode === "apiKey" && keyPresent && (changedTarget || keyReuseRequired) && <label className="text-[11px]"><input type="checkbox" data-testid="custom-reuse-key" checked={reuseKey} onChange={(e) => setReuseKey(e.target.checked)} /> {t("settings.keys.reuseKey")}</label>}
 			<div className="flex items-center gap-2">
 				{authMode === "apiKey" && <input
 					type="password"
@@ -1007,8 +1054,8 @@ function CustomEndpointEditor({
 						setKey(e.target.value);
 						setKeyTouched(true);
 					}}
-					placeholder={keyPresent ? "Leave blank to keep effective key" : "API key"}
-					aria-label="Custom endpoint API key"
+					placeholder={keyPresent ? t("settings.keys.keepKeyPlaceholder") : t("settings.keys.apiKeyPlaceholder")}
+					aria-label={t("settings.keys.apiKeyAria")}
 					data-testid="custom-key-input"
 					disabled={busy || pinsBusy || keySource === "env"}
 					className="h-7 min-w-0 flex-1 rounded-sm border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
@@ -1020,7 +1067,7 @@ function CustomEndpointEditor({
 					data-testid="custom-save"
 					className="shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 				>
-					{busy ? "Connecting…" : "Connect"}
+					{busy ? t("settings.keys.connecting") : t("settings.keys.connect")}
 				</button>
 				<button
 					type="button"
@@ -1029,7 +1076,7 @@ function CustomEndpointEditor({
 					data-testid="custom-cancel"
 					className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-foreground hover:underline"
 				>
-					Cancel
+					{t("common.cancel")}
 				</button>
 				{/* Disconnect rides beside Connect, exactly the stored-key rows' Delete:
 				    quiet text, one click, no confirm — and only once there IS an
@@ -1042,7 +1089,7 @@ function CustomEndpointEditor({
 						data-testid="custom-delete"
 						className="shrink-0 text-xs text-muted-foreground/70 underline-offset-2 hover:text-error hover:underline"
 					>
-						Disconnect
+						{t("settings.keys.disconnect")}
 					</button>
 				)}
 			</div>
@@ -1051,11 +1098,15 @@ function CustomEndpointEditor({
 					<div className="flex max-h-56 flex-col gap-1 overflow-y-auto pr-1">
 						{models.map((m) => {
 							const d = draftOf(m);
+							const summary = t("settings.keys.pinContextOutput", {
+								context: pinSource(d.context, m.context, CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW),
+								output: pinSource(d.maxTokens, m.maxTokens, CUSTOM_MODEL_DEFAULT_MAX_TOKENS),
+							});
 							return (
 								<div key={m.id} className="flex items-center gap-2" data-testid={pinTestid("custom-pin-row", m.id)}>
 									<span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground" title={m.id}>
 										{m.id}
-										<span className="block text-[10px] text-muted-foreground">Context: {d.context.trim() ? "user pin" : m.context ? `reported ${m.context}` : `fallback ${CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW}`} · Output: {d.maxTokens.trim() ? "user pin" : m.maxTokens ? `reported ${m.maxTokens}` : `fallback ${CUSTOM_MODEL_DEFAULT_MAX_TOKENS}`}</span>
+										<span className="block text-[10px] text-muted-foreground">{summary}</span>
 									</span>
 									<input
 										type="text"
@@ -1063,7 +1114,7 @@ function CustomEndpointEditor({
 										value={d.context}
 										onChange={(e) => setDraft(m, { context: e.target.value })}
 										placeholder={String(m.context ?? CUSTOM_MODEL_DEFAULT_CONTEXT_WINDOW)}
-										aria-label={`${m.id} context window in tokens`}
+										aria-label={t("settings.keys.pinContextAria", { id: m.id })}
 										data-testid={pinTestid("custom-pin-context", m.id)}
 										disabled={pinsBusy}
 										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
@@ -1074,14 +1125,14 @@ function CustomEndpointEditor({
 										value={d.maxTokens}
 										onChange={(e) => setDraft(m, { maxTokens: e.target.value })}
 										placeholder={String(m.maxTokens ?? CUSTOM_MODEL_DEFAULT_MAX_TOKENS)}
-										aria-label={`${m.id} max output tokens`}
+										aria-label={t("settings.keys.pinMaxTokensAria", { id: m.id })}
 										data-testid={pinTestid("custom-pin-maxtokens", m.id)}
 										disabled={pinsBusy}
 										className="h-7 w-20 shrink-0 rounded-sm border border-border bg-background px-1.5 text-right font-mono text-[11px] text-foreground outline-none placeholder:text-muted-foreground/60 focus:border-muted-foreground/50"
 									/>
 									<ThinSelect value={d.reasoning} onChange={reasoning => setDraft(m, { reasoning })}
-										ariaLabel={`${m.id} reasoning effort support`} testid={pinTestid("custom-pin-reasoning", m.id)} disabled={pinsBusy}
-										options={[{ value: "", label: "Reasoning effort: Use reported" }, { value: "on", label: "Reasoning effort: Supported" }, { value: "off", label: "Reasoning effort: Not supported" }]} />
+										ariaLabel={t("settings.keys.pinReasoningAria", { id: m.id })} testid={pinTestid("custom-pin-reasoning", m.id)} disabled={pinsBusy}
+										options={[{ value: "", label: t("settings.keys.reasoningUseReported") }, { value: "on", label: t("settings.keys.reasoningSupported") }, { value: "off", label: t("settings.keys.reasoningNotSupported") }]} />
 								</div>
 							);
 						})}
@@ -1099,16 +1150,16 @@ function CustomEndpointEditor({
 							data-testid="custom-pins-save"
 							className="ml-auto shrink-0 text-xs text-foreground underline-offset-2 hover:underline disabled:text-muted-foreground/40 disabled:no-underline"
 						>
-							{pinsBusy ? "Saving…" : "Save limits"}
+							{pinsBusy ? t("common.saving") : t("settings.keys.saveLimits")}
 						</button>
 					</div>
 				</div>
 			)}
 			<div className="flex flex-col gap-1 text-[11px] text-muted-foreground" data-testid="custom-help">
-				{!setup && models.length > 0 && <p data-testid="custom-budget-help">Budget pins do not resize backend context. Blank uses reported limits, then fallback (8192 context / 4096 output). Custom pricing is unknown.</p>}
-				<p data-testid="custom-reasoning-help">Reasoning support is a capability declaration. The effort picker’s Off may not disable a custom backend’s default thinking.</p>
+				{!setup && models.length > 0 && <p data-testid="custom-budget-help">{t("settings.keys.budgetHelp")}</p>}
+				<p data-testid="custom-reasoning-help">{t("settings.keys.reasoningHelp")}</p>
 			</div>
-			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">Reload configuration</button>}
+			{(error || pinsError) && <button type="button" data-testid="custom-reload" onClick={() => void onReload()} className="text-left text-xs underline">{t("settings.keys.reloadConfig")}</button>}
 			{error && (
 				<p role="alert" data-testid="custom-error" className="text-xs text-error">
 					{error}

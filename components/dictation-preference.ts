@@ -1,6 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
+import { createTranslator, type MessageKey, type Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import {
 	FACTORY_SETTINGS, sanitizeDictationSettings, sanitizeUserSettings, isDictationEngineId,
 	type DictationEngineId, type DictationLanguage, type DictationSettings, type UserSettings,
@@ -133,6 +135,24 @@ const store = createDictationLanguageStore((...args) => fetch(...args), () => {
 let readers = 0;
 let stopSignals: (() => void) | undefined;
 
+const english = createTranslator("en");
+const dictationErrorKeys: readonly MessageKey[] = [
+	"chat.dictation.settingsLoadFailed",
+	"chat.dictation.settingsSaveFailed",
+	"chat.dictation.engineUnconfirmed",
+	"chat.dictation.engineConfirmFailed",
+];
+function localizeDictationError(error: string | null, t: Translate): string | null {
+	if (!error) return error;
+	for (const key of dictationErrorKeys) if (error === english(key)) return t(key);
+	return error;
+}
+function localizeDictationException(error: unknown, t: Translate): unknown {
+	if (!(error instanceof Error)) return error;
+	const message = localizeDictationError(error.message, t) ?? error.message;
+	return message === error.message ? error : new Error(message, { cause: error });
+}
+
 function subscribe(listener: () => void) {
 	const off = store.subscribe(listener);
 	if (readers++ === 0) {
@@ -145,6 +165,13 @@ function subscribe(listener: () => void) {
 }
 
 export function useDictationLanguage() {
+	const { t } = useI18n();
 	const snapshot = useSyncExternalStore(subscribe, store.getSnapshot, store.getServerSnapshot);
-	return { ...snapshot, load: store.load, save: store.save, getLanguage: store.getLanguage, getConfig: store.getConfig, confirmRecordingConfig: store.confirmRecordingConfig, savePatch: store.savePatch };
+	const load = useCallback((refresh = false) => store.load(refresh).catch((error: unknown) => { throw localizeDictationException(error, t); }), [t]);
+	const save = useCallback((language: DictationLanguage) => store.save(language), []);
+	const getLanguage = useCallback(() => store.getLanguage().catch((error: unknown) => { throw localizeDictationException(error, t); }), [t]);
+	const getConfig = useCallback(() => store.getConfig().catch((error: unknown) => { throw localizeDictationException(error, t); }), [t]);
+	const confirmRecordingConfig = useCallback(() => store.confirmRecordingConfig().catch((error: unknown) => { throw localizeDictationException(error, t); }), [t]);
+	const savePatch = useCallback((patch: Partial<DictationSettings>) => store.savePatch(patch), []);
+	return { ...snapshot, error: localizeDictationError(snapshot.error, t), load, save, getLanguage, getConfig, confirmRecordingConfig, savePatch };
 }

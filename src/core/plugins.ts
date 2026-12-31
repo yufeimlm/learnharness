@@ -747,6 +747,10 @@ export interface PluginToolRenderer {
  * subscriptions and UI expire with this activation; backend work is server-owned. */
 export interface PluginFrontendContext {
 	readonly manifest: PluginManifest;
+	/** Active first-party UI language for this window. The host reloads the
+	 *  window when the preference changes, so an activation sees one stable
+	 *  value for its lifetime. Community plugins may ignore it. */
+	readonly locale: "en" | "zh-CN";
 	/** Aborted when this window's activation ends. Use shorter per-mount signals
 	 * for view widgets and cooperative async work. */
 	readonly signal: AbortSignal;

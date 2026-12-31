@@ -1,6 +1,9 @@
 import type { AnswerRequest, ChatInput, PluginSubmission, PluginSubmissionImages, QuestionData } from "../src/core/index.ts";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { MAX_IMPORT_BODY_BYTES } from "@/lib/notes-import-limits";
+import { createTranslator, type Translate } from "@/lib/i18n";
+
+const englishT = createTranslator("en");
 
 export type CaptureClipboardSubmission = () => { files: readonly File[]; hide(): void; restore(): void; accepted(): void };
 
@@ -25,8 +28,8 @@ export function submissionImages(input: Extract<PluginSubmission, { type: "answe
 
 /** Capture raw learner channels before asynchronous file encoding. The
  * select-question editor is the thinking channel, not the graded answer. */
-export async function builtinClipboardSubmission(question: QuestionData, raw: AnswerRequest, readingThinking: string, files: readonly File[], signal: AbortSignal): Promise<PluginSubmission> {
-	const images = await encodeClipboardImages(files, signal);
+export async function builtinClipboardSubmission(question: QuestionData, raw: AnswerRequest, readingThinking: string, files: readonly File[], signal: AbortSignal, t: Translate = englishT): Promise<PluginSubmission> {
+	const images = await encodeClipboardImages(files, signal, t);
 	return { type: "answer", answer: {
 		...(raw.dontKnow !== undefined ? { dontKnow: raw.dontKnow } : {}), ...(raw.values !== undefined ? { values: raw.values } : {}),
 		...(raw.other !== undefined ? { other: raw.other } : {}), ...(raw.text !== undefined ? { text: raw.text } : {}),
@@ -36,12 +39,12 @@ export async function builtinClipboardSubmission(question: QuestionData, raw: An
 
 /** The existing proxy bounds the encoded JSON request, not just each File.
  * Check the final clipboard-bearing payload without changing plugin-only sends. */
-export function assertClipboardSubmissionFits(chatId: string, input: ChatInput): void {
+export function assertClipboardSubmissionFits(chatId: string, input: ChatInput, t: Translate = englishT): void {
 	if (new Blob([JSON.stringify({ chatId, input })]).size > MAX_IMPORT_BODY_BYTES)
-		throw new Error("The submission is too large. Remove an image or paste a smaller one. Your input has been kept.");
+		throw new Error(t("learning.submission.tooLarge"));
 }
 
-export async function encodeClipboardImages(files: readonly File[], signal: AbortSignal): Promise<ImageContent[]> {
+export async function encodeClipboardImages(files: readonly File[], signal: AbortSignal, t: Translate = englishT): Promise<ImageContent[]> {
 	const images: ImageContent[] = [];
 	for (const file of files) {
 		signal.throwIfAborted();
@@ -53,7 +56,7 @@ export async function encodeClipboardImages(files: readonly File[], signal: Abor
 				if (signal.aborted) return reject(signal.reason);
 				const url = reader.result;
 				const separator = typeof url === "string" ? url.indexOf(",") : -1;
-				if (typeof url !== "string" || separator < 0) return reject(new Error("Could not read the pasted image. Your input has been kept."));
+				if (typeof url !== "string" || separator < 0) return reject(new Error(t("learning.submission.pastedImageUnreadable")));
 				resolve(url.slice(separator + 1));
 			};
 			signal.addEventListener("abort", abort, { once: true });

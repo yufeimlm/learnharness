@@ -2,13 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { ExternalLink } from "lucide-react";
+import type { Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import type { FrontendPlugin } from "@/components/plugin-manager";
 import { PluginMountPoint } from "@/components/plugins";
 import { PluginSettingsRows } from "@/components/plugin-ui-host";
 import { useNotifyHub } from "@/components/server-events";
 import { Button } from "@/components/ui/button";
-import { communitySource, pluginVersionLabel, recordExtractionEnabled, type PluginUpdateSettings, type RecordsSettings } from "@/src/core";
+import { communitySource, recordExtractionEnabled, type PluginUpdateSettings, type RecordsSettings } from "@/src/core";
 import { SettingsRow, SettingsSection, Toggle } from "./controls";
+
+function versionLabel(version: string | null | undefined, t: Translate): string {
+	return version ? t("settingsMore.plugins.version", { version }) : t("settingsMore.plugins.versionUnknown");
+}
 
 /**
  * Host-owned record lifecycle (session/record kinds stage C, owner C4/q54):
@@ -22,16 +28,17 @@ export function RecordExtractionRows({ plugin, records, onChange }: {
 	records: RecordsSettings | undefined;
 	onChange: (next: RecordsSettings) => void;
 }) {
+	const { t } = useI18n();
 	const kinds = plugin.info.recordKinds ?? [];
 	if (kinds.length === 0) return null;
 	return <div data-testid="record-extraction-rows" className="flex flex-col gap-2">
 		{kinds.map((kind) => {
 			const on = recordExtractionEnabled(records ? { records } : null, kind.id);
-			return <SettingsRow key={kind.id} label={`Extraction into ${kind.label}`} hint={`Off = ${kind.label} stops growing`} testid={`record-extraction-${kind.id}`} dimmed={records === undefined}>
+			return <SettingsRow key={kind.id} label={t("settingsMore.pluginSettings.extractionInto", { label: kind.label })} hint={t("settingsMore.pluginSettings.extractionOffHint", { label: kind.label })} testid={`record-extraction-${kind.id}`} dimmed={records === undefined}>
 				<Toggle
 					checked={on}
 					disabled={records === undefined}
-					label={`${kind.label} extraction enabled`}
+					label={t("settingsMore.pluginSettings.extractionToggle", { label: kind.label })}
 					onChange={(next) => {
 						if (!records) return;
 						const { [kind.id]: current, ...rest } = records;
@@ -50,25 +57,27 @@ export function PluginSettingsPage({ plugin, records, onRecordsChange }: {
 	records?: RecordsSettings;
 	onRecordsChange?: (next: RecordsSettings) => void;
 }) {
+	const { t } = useI18n();
 	const { info, settings } = plugin;
 	const name = info.manifest?.name ?? info.id;
 	const hostRows = (info.recordKinds?.length ?? 0) > 0;
 	return <SettingsSection title={name} testid={`section-plugin-${info.id}`}>
 		<div className="space-y-2" data-testid="plugin-update-settings">
-			<p className="font-prose text-sm text-muted-foreground">{pluginVersionLabel(info.manifest?.version)}</p>
+			<p className="font-prose text-sm text-muted-foreground">{versionLabel(info.manifest?.version, t)}</p>
 			{info.origin === "community" && <CommunityUpdateSettings id={info.id} reportedError={plugin.error} />}
 		</div>
 		{plugin.error && <p role="alert" className="break-words text-xs text-destructive">{plugin.error}</p>}
 		{hostRows && <RecordExtractionRows plugin={plugin} records={records} onChange={(next) => onRecordsChange?.(next)} />}
-		{info.enabled && (plugin.phase === "loading" ? <p role="status" className="text-xs text-muted-foreground">Loading plugin settings…</p>
-			: plugin.phase === "error" ? !plugin.error && <p role="alert" className="text-xs text-destructive">Plugin settings could not be loaded.</p>
-				: !settings ? !hostRows && <p className="text-xs text-muted-foreground">No settings available.</p>
-					: typeof settings === "function" ? <PluginMountPoint pluginId={info.id} mount={settings} label={`${name} settings`} />
+		{info.enabled && (plugin.phase === "loading" ? <p role="status" className="text-xs text-muted-foreground">{t("settingsMore.pluginSettings.loading")}</p>
+			: plugin.phase === "error" ? !plugin.error && <p role="alert" className="text-xs text-destructive">{t("settingsMore.pluginSettings.loadFailed")}</p>
+				: !settings ? !hostRows && <p className="text-xs text-muted-foreground">{t("settingsMore.pluginSettings.noSettings")}</p>
+					: typeof settings === "function" ? <PluginMountPoint pluginId={info.id} mount={settings} label={t("settingsMore.pluginSettings.settingsLabel", { name })} />
 						: <PluginSettingsRows schema={settings} />)}
 	</SettingsSection>;
 }
 
 function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedError?: string }) {
+	const { t } = useI18n();
 	const hub = useNotifyHub();
 	const [settings, setSettings] = useState<PluginUpdateSettings>();
 	const [readError, setReadError] = useState(false);
@@ -101,22 +110,22 @@ function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedEr
 		return () => { unsubscribe?.(); resync?.(); active?.abort(); };
 	}, [url, hub, refresh]);
 
-	if (!settings) return readError ? <p role="alert" className="text-xs text-destructive">Could not check plugin update status.</p>
-		: <p role="status" className="text-xs text-muted-foreground">Checking plugin update status…</p>;
+	if (!settings) return readError ? <p role="alert" className="text-xs text-destructive">{t("settingsMore.pluginSettings.updateStatusCheckFailed")}</p>
+		: <p role="status" className="text-xs text-muted-foreground">{t("settingsMore.pluginSettings.updateStatusChecking")}</p>;
 	if (settings.source === "core") return null;
 	if (settings.source !== "catalog") return <>
-		<p className="text-xs text-muted-foreground">{settings.source === "unverified" ? "Update recovery needs attention" : settings.source === "manual" ? "Installed manually" : "Modified locally"}</p>
+		<p className="text-xs text-muted-foreground">{settings.source === "unverified" ? t("settingsMore.pluginSettings.sourceAttention") : settings.source === "manual" ? t("settingsMore.pluginSettings.sourceManual") : t("settingsMore.pluginSettings.sourceModified")}</p>
 		{settings.failure && !reportedError?.includes(settings.failure) && <p role="alert" className="break-words text-xs text-destructive">{settings.failure}</p>}
 	</>;
 
 	const { repository, pending, offer, automaticUpdates, suppressedVersion } = settings;
 	const busy = submitting || settings.staging;
 	const next = offer?.sha256 !== pending?.sha256 ? offer : undefined;
-	const available = next && `Version ${next.version} available`;
-	const status = busy ? "Downloading update…" : settings.checking ? "Checking the staged update…"
-		: pending ? pending.waiting ? `Version ${pending.version} is waiting to finish` : "Ready. Restart to finish."
-			: available ?? (settings.catalog === "up-to-date" ? "Up to date" : settings.catalog === "no-compatible-release" ? "No compatible release listed"
-				: settings.catalog === "unavailable" ? "Catalog unavailable" : undefined);
+	const available = next && t("settingsMore.pluginSettings.available", { version: next.version });
+	const status = busy ? t("settingsMore.pluginSettings.downloading") : settings.checking ? t("settingsMore.pluginSettings.checkingStaged")
+		: pending ? pending.waiting ? t("settingsMore.pluginSettings.waitingToFinish", { version: pending.version }) : t("settingsMore.pluginSettings.readyRestart")
+			: available ?? (settings.catalog === "up-to-date" ? t("settingsMore.pluginSettings.upToDate") : settings.catalog === "no-compatible-release" ? t("settingsMore.pluginSettings.noCompatible")
+				: settings.catalog === "unavailable" ? t("settingsMore.pluginSettings.catalogUnavailable") : undefined);
 	const failure = submitError ?? settings.failure;
 	const hint = pending?.waiting ?? (pending && available);
 	const update = async () => {
@@ -125,22 +134,22 @@ function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedEr
 		try {
 			// The host owns the download; navigating away does not withdraw it.
 			const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sha256: next.sha256 }) });
-			if (!response.ok) setSubmitError((await response.json()).error ?? "Could not stage this update.");
-		} catch { setSubmitError("Could not stage this update."); }
+			if (!response.ok) setSubmitError((await response.json()).error ?? t("settingsMore.pluginSettings.stageFailed"));
+		} catch { setSubmitError(t("settingsMore.pluginSettings.stageFailed")); }
 		finally { setSubmitting(false); setRefresh(value => value + 1); }
 	};
 	const setAutomatic = async (enabled: boolean) => {
 		setSavingAutomatic(true); setAutomaticError(undefined);
 		try {
 			const response = await fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ automaticUpdates: enabled }) });
-			if (!response.ok) throw new Error((await response.json()).error ?? "Could not save automatic updates.");
+			if (!response.ok) throw new Error((await response.json()).error ?? t("settingsMore.pluginSettings.saveAutoFailed"));
 			setSettings(previous => previous?.source === "catalog" ? { ...previous, automaticUpdates: enabled } : previous);
-		} catch (error) { setAutomaticError(error instanceof Error ? error.message : "Could not save automatic updates."); }
+		} catch (error) { setAutomaticError(error instanceof Error ? error.message : t("settingsMore.pluginSettings.saveAutoFailed")); }
 		finally { setSavingAutomatic(false); setRefresh(value => value + 1); }
 	};
 	return <>
 		<a className="inline-flex max-w-full items-center gap-1.5 break-all font-prose text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-			href={communitySource(repository)} target="_blank" rel="noreferrer" aria-label={`Catalog source: ${repository}`}>
+			href={communitySource(repository)} target="_blank" rel="noreferrer" aria-label={t("settingsMore.pluginSettings.catalogSourceAria", { repository })}>
 			{repository}<ExternalLink className="size-3 shrink-0" aria-hidden="true" />
 		</a>
 		<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1">
@@ -148,12 +157,12 @@ function CommunityUpdateSettings({ id, reportedError }: { id: string; reportedEr
 				{status && <span role="status" className="block break-words font-prose text-(length:--lh-prose-size)">{status}</span>}
 				{hint && <span className="block break-words text-xs text-muted-foreground/70">{hint}</span>}
 			</div>
-			<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={!next || busy || settings.checking} onClick={() => void update()}>Update now</Button>
+			<Button type="button" variant="outline" size="sm" className="shrink-0" disabled={!next || busy || settings.checking} onClick={() => void update()}>{t("settingsMore.pluginSettings.updateNow")}</Button>
 		</div>
 		{failure && <p role="alert" className="break-words text-xs text-destructive">{failure}</p>}
-		{suppressedVersion && <p className="break-words text-xs text-muted-foreground">Version {suppressedVersion} couldn’t be updated. Automatic updates won’t retry that version on this build. Choose Update now to try again.</p>}
-		{automaticUpdates !== undefined && <SettingsRow label="Automatic updates" hint="Turning this on checks for updates at startup and at most daily. Verified updates finish the next time LearnHarness starts.">
-			<Toggle label="Automatic updates" checked={automaticUpdates} disabled={savingAutomatic} onChange={enabled => void setAutomatic(enabled)} />
+		{suppressedVersion && <p className="break-words text-xs text-muted-foreground">{t("settingsMore.pluginSettings.suppressed", { version: suppressedVersion })}</p>}
+		{automaticUpdates !== undefined && <SettingsRow label={t("settingsMore.pluginSettings.automaticUpdates")} hint={t("settingsMore.pluginSettings.automaticHint")}>
+			<Toggle label={t("settingsMore.pluginSettings.automaticUpdates")} checked={automaticUpdates} disabled={savingAutomatic} onChange={enabled => void setAutomatic(enabled)} />
 		</SettingsRow>}
 		{automaticError && <p role="alert" className="break-words text-xs text-destructive">{automaticError}</p>}
 	</>;

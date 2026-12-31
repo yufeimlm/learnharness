@@ -2,6 +2,7 @@ import { Quote } from "lucide-react";
 import { CITATION_MAX_TEXT_LENGTH, serializeCitation, type TutorCitation } from "@/src/core";
 import { INSERT_CITATION_EVENT, type CitationInsertedRange, type InsertCitationDetail } from "./path-input";
 import { nativeSelectionAction, type SelectionAction } from "./selection-action-registry";
+import { createTranslator, DEFAULT_APP_LOCALE, type Translate } from "@/lib/i18n";
 
 /** A citation chip in the composer whose comment is being edited. `fresh`
  *  marks one inserted just now: Cancel removes it with the spaces it added. */
@@ -17,18 +18,19 @@ export interface CitationEditTarget {
 
 /** The toolbar's Cite button: quote the selection into the composer and
  *  open the comment editor on the new chip. */
-export function createCiteAction({ chatId, composer, openEditor }: {
+export function createCiteAction({ chatId, composer, openEditor, t = createTranslator(DEFAULT_APP_LOCALE) }: {
 	chatId: string;
 	/** The intended editable root: composer or the active thinking field. */
 	composer: () => HTMLElement | null;
 	openEditor: (target: CitationEditTarget) => void;
+	t?: Translate;
 }): SelectionAction {
 	return nativeSelectionAction({
 		id: "cite",
-		name: "Cite",
-		ariaLabel: "Cite selection in your input",
+		name: t("learningData.citation.citeName"),
+		ariaLabel: t("learningData.citation.citeAria"),
 		icon: Quote,
-		disabledLabel: (capture) => (capture.selector.text.length > CITATION_MAX_TEXT_LENGTH ? "Shorten selection" : null),
+		disabledLabel: (capture) => (capture.selector.text.length > CITATION_MAX_TEXT_LENGTH ? t("learningData.citation.shortenSelection") : null),
 		visible: () => composer() !== null,
 		onSelect: (capture) => {
 			const root = composer();

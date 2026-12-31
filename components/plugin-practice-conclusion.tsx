@@ -7,10 +7,12 @@ import { ToolContentResponse } from "./ai-elements/message";
 import { readOutcomeBadge } from "./plugin-badge";
 import { usePlugins } from "./plugins";
 import { StatusBadge } from "./ui/status-badge";
+import { useI18n } from "@/lib/i18n/provider";
 
 type Accepted = NonNullable<ReturnType<typeof selectedPracticeHistoryOf>>["accepted"][number];
 
 export function PluginPracticeConclusion({ statement, data, chatId }: { statement: string; data?: Accepted; chatId: string }) {
+  const { t } = useI18n();
   const { snapshot } = usePlugins();
   const registration = data && snapshot.concludeRenderers?.find(entry => entry.pluginId === data.close.pluginId &&
     entry.renderer.id === data.close.typeId && entry.renderer.supportedContractVersions.includes(data.close.contractVersion));
@@ -53,7 +55,7 @@ export function PluginPracticeConclusion({ statement, data, chatId }: { statemen
   }, [owner]);
   return <div data-testid="plugin-practice-conclusion" data-plugin-mount="" className="lh-card-enter rounded-xl border bg-card p-4">
     <div className="mb-1 flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-      Concluded<span ref={header} className="inline-flex items-center" />{current && badge?.owner === owner && badge.portal}
+      {t("learning.practice.concluded")}<span ref={header} className="inline-flex items-center" />{current && badge?.owner === owner && badge.portal}
     </div>
     <div className="lh-prose text-[15px]"><ToolContentResponse>{statement}</ToolContentResponse></div>
     <div ref={root} hidden={!current} />

@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import type { ChatInput, LhMessage, QuestionAnswerData } from "@/src/core";
 import { SessionModel, type SessionState } from "@/components/session-core";
 import type { SessionKindAdmission } from "./session-kind-admission";
+import { useI18n } from "@/lib/i18n/provider";
 
 export interface UseChatSessionOptions {
 	chatId: string;
@@ -34,11 +35,12 @@ export interface UseChatSessionOptions {
 }
 
 export function useChatSession({ chatId, initialMessages, initialError, initiallyInFlight, pluginRecordBoundPractice, kindAdmission, selectedModel }: UseChatSessionOptions) {
+	const { t } = useI18n();
 	// The model is per-mount (chatId-keyed component); onChange forces the
 	// re-render. The ref pattern keeps it stable across renders.
 	const modelRef = useRef<SessionModel | null>(null);
 	if (modelRef.current === null) {
-		modelRef.current = new SessionModel({ chatId, initialMessages, initialError, pluginRecordBoundPractice, kindAdmission });
+		modelRef.current = new SessionModel({ chatId, initialMessages, initialError, pluginRecordBoundPractice, kindAdmission, t });
 	}
 	const model = modelRef.current;
 	// The render VERSION — bumped by every model change, so the state memo

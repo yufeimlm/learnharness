@@ -48,7 +48,78 @@ import { fieldKeepsKey, focusNeighbourPanel, trackPanels } from "./panel-focus";
 import { dialogSignStop } from "./recording-sign";
 import { useSettingsDialog } from "@/components/settings/settings-dialog.tsx";
 import { usePlugins } from "./plugins";
-import { dispatchPluginActionShortcut, pluginShortcutScopeLabel, usePluginShortcutRows } from "./plugin-shortcuts";
+import { dispatchPluginActionShortcut, usePluginShortcutRows } from "./plugin-shortcuts";
+import { useI18n } from "@/lib/i18n/provider";
+import type { MessageKey, Translate } from "@/lib/i18n";
+
+const ACTION_LABEL_KEYS: Record<string, MessageKey> = {
+	"toggle-dictation": "dialogs.keyboard.action.toggleDictation",
+	"open-settings": "dialogs.keyboard.action.openSettings",
+	"open-model-picker": "dialogs.keyboard.action.openModelPicker",
+	"cycle-thinking": "dialogs.keyboard.action.cycleThinking",
+	"toggle-sidebar": "dialogs.keyboard.action.toggleSidebar",
+	"toggle-right-panel": "dialogs.keyboard.action.toggleRightPanel",
+	"close-right-panel-tab": "dialogs.keyboard.action.closeRightPanelTab",
+	"sessions-search": "dialogs.keyboard.action.sessionsSearch",
+	"focus-panel-left": "dialogs.keyboard.action.focusPanelLeft",
+	"focus-panel-right": "dialogs.keyboard.action.focusPanelRight",
+	"scroll-up": "dialogs.keyboard.action.scrollUp",
+	"scroll-down": "dialogs.keyboard.action.scrollDown",
+	"scroll-half-up": "dialogs.keyboard.action.scrollHalfUp",
+	"scroll-half-down": "dialogs.keyboard.action.scrollHalfDown",
+	"jump-graph": "dialogs.keyboard.action.jumpGraph",
+	"new-session": "dialogs.keyboard.action.newSession",
+	"rename-session": "dialogs.keyboard.action.renameSession",
+	"toggle-user-thinking": "dialogs.keyboard.action.toggleUserThinking",
+	"toggle-why": "dialogs.keyboard.action.toggleWhy",
+	"toggle-agent-thinking": "dialogs.keyboard.action.toggleAgentThinking",
+	"open-session-structure": "dialogs.keyboard.action.openSessionStructure",
+	"toggle-question-thread": "dialogs.keyboard.action.toggleQuestionThread",
+	"find": "dialogs.keyboard.action.find",
+	"cheat-sheet": "dialogs.keyboard.action.cheatSheet",
+	"question-focus": "dialogs.keyboard.action.questionFocus",
+	"question-next-row": "dialogs.keyboard.action.questionNextRow",
+	"question-prev-row": "dialogs.keyboard.action.questionPrevRow",
+	"question-pick-row": "dialogs.keyboard.action.questionPickRow",
+	"question-pick-number": "dialogs.keyboard.action.questionPickNumber",
+	"question-submit": "dialogs.keyboard.action.questionSubmit",
+};
+
+type PluginShortcutRow = ReturnType<typeof usePluginShortcutRows>["rows"][number];
+
+function actionLabel(id: string, fallback: string, t: Translate): string {
+	const key = ACTION_LABEL_KEYS[id];
+	return key ? t(key) : fallback;
+}
+
+function pluginScopeLabel(row: PluginShortcutRow, t: Translate): string {
+	const scope = row.shortcut.scope;
+	if (scope === "app") return t("dialogs.keyboard.appWide");
+	const sessions = (scope.sessions ?? []).map((kind) => {
+		if (kind === "teaching") return t("dialogs.keyboard.scope.teaching");
+		if (kind === "practice") return t("dialogs.keyboard.scope.practice");
+		return t("dialogs.keyboard.scope.free");
+	});
+	return [
+		...sessions,
+		...(scope.views?.length ? [t("dialogs.keyboard.views", { views: scope.views.join(", ") })] : []),
+	].join(" · ");
+}
+
+function pluginInactiveReason(reason: string, t: Translate): string {
+	if (reason === "Not an allowed plugin action shortcut") return t("dialogs.keyboard.reason.invalid");
+	const coreConflict = /^Conflicts with core shortcut: (.+)$/.exec(reason);
+	if (coreConflict) {
+		const label = coreConflict[1]!;
+		const action = KEYBOARD_ACTIONS.find((entry) => entry.label === label);
+		return t("dialogs.keyboard.reason.coreConflict", {
+			action: action ? actionLabel(action.id, action.label, t) : label,
+		});
+	}
+	const pluginConflict = /^Conflicts with (.+)$/.exec(reason);
+	if (pluginConflict) return t("dialogs.keyboard.reason.pluginConflict", { name: pluginConflict[1]! });
+	return reason;
+}
 
 // Re-exported for the contract pin (tests/keyboard-toggle-sidebar.test.ts):
 // the dispatcher composes event names through the ONE helper — a second
@@ -271,14 +342,15 @@ export function KeyboardShortcuts() {
  *  Until the settings milestone ships an editor, this is how shortcuts
  *  stay discoverable. */
 function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+	const { t } = useI18n();
 	const headingId = useId();
 	const { rows: pluginRows } = usePluginShortcutRows();
 	const scopes = ["global", "right-panel", "chat", "graph"] as const;
 	const scopeLabels: Record<(typeof scopes)[number], string> = {
-		global: "Global",
-		"right-panel": "Right panel",
-		chat: "Chat",
-		graph: "Graph view",
+		global: t("dialogs.keyboard.scope.global"),
+		"right-panel": t("dialogs.keyboard.scope.rightPanel"),
+		chat: t("dialogs.keyboard.scope.chat"),
+		graph: t("dialogs.keyboard.scope.graph"),
 	};
 	return (
 		<HostDialog open={open} onClose={() => { onClose(); return "closed"; }} aria-labelledby={headingId}
@@ -292,8 +364,8 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 			/>}
 		>
 				<div className="mb-4 flex items-baseline justify-between">
-					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground">Keyboard shortcuts</span>
-					<span className="text-xs text-muted-foreground">Esc to close</span>
+					<span id={headingId} role="heading" aria-level={2} className="text-sm font-medium text-card-foreground">{t("dialogs.keyboard.title")}</span>
+					<span className="text-xs text-muted-foreground">{t("dialogs.keyboard.escToClose")}</span>
 				</div>
 				{scopes.map((scope) => {
 					const actions = KEYBOARD_ACTIONS.filter((a) => a.scope === scope);
@@ -308,9 +380,9 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 									const binding = bindingForAction(a.id);
 									return (
 										<div key={a.id} className="flex items-center justify-between gap-4 text-sm">
-											<span className="text-muted-foreground">{a.label}</span>
+											<span className="text-muted-foreground">{actionLabel(a.id, a.label, t)}</span>
 											<kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">
-												{binding ? formatBinding(binding) : "Unbound"}
+												{binding ? formatBinding(binding) : t("dialogs.keyboard.unbound")}
 											</kbd>
 										</div>
 									);
@@ -322,8 +394,8 @@ function CheatSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
 				{[...new Set(pluginRows.map(row => row.pluginId))].map(pluginId => <div key={pluginId} className="mb-4" data-testid={`kbd-cheat-plugin-${pluginId}`}>
 					<div className="mb-1.5 text-xs uppercase tracking-widest text-muted-foreground/70">{pluginRows.find(row => row.pluginId === pluginId)!.pluginName}</div>
 					{pluginRows.filter(row => row.pluginId === pluginId).map(row => <div key={row.id} className="mb-1 text-sm">
-						<div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">{row.name}</span><kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">{row.binding ? formatBinding(row.binding) : "Unbound"}</kbd></div>
-						<div className="text-xs text-muted-foreground/70">{pluginShortcutScopeLabel(row)}{row.reason ? ` · Inactive: ${row.reason}` : ""}</div>
+						<div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">{row.name}</span><kbd className="rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-card-foreground">{row.binding ? formatBinding(row.binding) : t("dialogs.keyboard.unbound")}</kbd></div>
+						<div className="text-xs text-muted-foreground/70">{pluginScopeLabel(row, t)}{row.reason ? t("dialogs.keyboard.inactive", { reason: pluginInactiveReason(row.reason, t) }) : ""}</div>
 					</div>)}
 				</div>)}
 		</HostDialog>

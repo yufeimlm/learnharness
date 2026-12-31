@@ -161,10 +161,10 @@ const project = fileURLToPath(new URL("../", import.meta.url));
 const refreshBundle = await build({ stdin: { contents: `export {activate} from ${JSON.stringify(path.join(project, "src/main.ts"))};`,
   resolveDir: project, loader: "ts" }, bundle: true, write: false, platform: "node", format: "esm",
   plugins: [{ name: "controlled-mount-and-export", setup(builder) {
-    builder.onLoad({ filter: /\/src\/capture\.ts$/ }, () => ({ loader: "js", contents: `
+    builder.onLoad({ filter: /[\\/]src[\\/]capture\.ts$/ }, () => ({ loader: "js", contents: `
       export const exportSheet=async captured=>{globalThis.__drawingRefreshProbe.captured=captured;return {type:'image',mimeType:'image/png',data:'controlled-png'};};
       export const captureBackground=async()=>{throw new Error('not used');};` }));
-    builder.onLoad({ filter: /\/src\/sheet\.ts$/ }, () => ({ loader: "js", contents: `
+    builder.onLoad({ filter: /[\\/]src[\\/]sheet\.ts$/ }, () => ({ loader: "js", contents: `
       export const mountSheet=(_container,_ctx,sheets,state,input,signal)=>{Object.assign(globalThis.__drawingRefreshProbe,{sheets,state,input,signal});
         return {flush(){globalThis.__drawingRefreshProbe.flushed = state;},dispose(){},canUseEditingShortcuts(){return false},canUndo(){return false},undo(){},togglePenEraser(){},selectHand(){}};};` }));
   } }] });
@@ -409,4 +409,18 @@ it("practice-shaped plugin kind: a rejected selected attempt does not reset the 
     saved = [...saved, ...pluginProblem(2, "rejected", true).messages]; await f.event("record-changed");
     assert.equal(f.state.draft?.strokes.length, 1);
   } finally { f.off(); }
+});
+it("Chinese locale localizes registered actions, settings and validation without changing keys", async () => {
+  const f = fixture();
+  (f.ctx as unknown as { locale?: string }).locale = "zh-CN";
+  const off = await activate(f.ctx);
+  try {
+    assert.deepEqual([...f.actions.values()].map(action => action.name),
+      ["画图", "撤销绘图", "切换画笔/橡皮擦", "抓手", "缩小绘图", "放大绘图", "重置绘图缩放"]);
+    assert.deepEqual(f.schema()!.rows.map(row => [row.key, row.label]), [
+      ["darkInkColor", "深色模式笔迹颜色"], ["lightInkColor", "浅色模式笔迹颜色"], ["imageScale", "图片缩放"], ["showQuestion", "显示题目"],
+    ]);
+    assert.match(f.schema()!.rows[0]!.validate!("red" as never)!, /六位十六进制颜色/);
+    assert.match(f.schema()!.rows[2]!.validate!(0 as never)!, /大于 0 且不超过 100/);
+  } finally { off(); }
 });

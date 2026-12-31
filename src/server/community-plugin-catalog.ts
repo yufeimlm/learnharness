@@ -6,6 +6,12 @@ import { communityReadmeImageMime } from "./community-readme-image.ts";
 import { communityReadmeReferences } from "./community-readme-references.ts";
 import { catalogUpdateId } from "./community-plugin-updates.ts";
 import type { PluginUpdateSettings } from "../core/plugin-update-settings.ts";
+import type { ApiErrorCode } from "../../lib/api-errors.ts";
+import { errorResponse } from "./api-errors.ts";
+
+class CatalogError extends PluginHostError {
+	constructor(status: number, message: string, public readonly code: ApiErrorCode) { super(status, message); }
+}
 
 type Host = ReturnType<typeof import("./plugin-host.ts").createPluginHost>;
 const noStore = { "Cache-Control": "no-store" };
@@ -48,17 +54,17 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		try {
 			const bytes = await boundedBytes(fetcher, COMMUNITY_FEED_URL, COMMUNITY_FEED_LIMIT, AbortSignal.any([signal, AbortSignal.timeout(10_000)]));
 			return parseCommunityFeed(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), deps.coreIds);
-		} catch { throw new PluginHostError(503, "The community plugin catalog is unavailable. Try again later."); }
+		} catch { throw new CatalogError(503, "The community plugin catalog is unavailable. Try again later.", "catalog_unavailable"); }
 	}
 	const releaseFor = (listing: CommunityListing) => compatibleCommunityRelease(listing, deps.appVersion, PLUGIN_API_VERSION);
 	async function selectedDocumentation(id: string, request: Request) {
 		const sha256 = new URL(request.url).searchParams.get("sha256");
-		if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || !sha256 || !SHA256_PATTERN.test(sha256)) throw new PluginHostError(400, "Invalid README request");
+		if (id.length > 80 || !PLUGIN_ID_PATTERN.test(id) || !sha256 || !SHA256_PATTERN.test(sha256)) throw new CatalogError(400, "Invalid README request", "catalog_invalid_request");
 		const host = await deps.getHost();
-		if (!host.communityEnabled()) throw new PluginHostError(409, "Community plugins are off.");
+		if (!host.communityEnabled()) throw new CatalogError(409, "Community plugins are off.", "catalog_disabled");
 		const listing = (await feed(request.signal)).plugins.find(plugin => plugin.id === id);
 		const release = listing ? releaseFor(listing) : null;
-		if (!listing || !release || release.sha256 !== sha256) throw new PluginHostError(409, "This release is no longer available. Refresh Browse.");
+		if (!listing || !release || release.sha256 !== sha256) throw new CatalogError(409, "This release is no longer available. Refresh Browse.", "catalog_release_changed");
 		return { listing, release };
 	}
 	// A small immutable-commit cache avoids parsing/fetching the README again
@@ -95,15 +101,20 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		}
 	}
 	const json = (body: unknown, status = 200) => Response.json(body, { status, headers: noStore });
-	const handle = async (fn: () => Promise<Response>) => {
+	const handle = async (fn: () => Promise<Response>, fallbackCode: ApiErrorCode = "catalog_request_failed") => {
 		try { return await fn(); }
 		catch (error) {
 			// Host may come from another Next route bundle.
 			if (error && typeof error === "object" && Reflect.get(error, Symbol.for("learnharness.plugin-host-error"))) {
 				const expected = error as PluginHostError;
-				return json({ error: expected.message }, expected.status);
+				const code = error instanceof CatalogError ? error.code : fallbackCode;
+				const response = errorResponse(expected.status, code, expected.message);
+				response.headers.set("Cache-Control", "no-store");
+				return response;
 			}
-			return json({ error: "Community plugin request failed." }, 500);
+			const response = errorResponse(500, fallbackCode, "Community plugin request failed.");
+			response.headers.set("Cache-Control", "no-store");
+			return response;
 		}
 	};
 	return {
@@ -116,7 +127,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 			if (!catalogUpdateId(id) || typeof enabled !== "boolean") throw new PluginHostError(400, "Invalid automatic update preference");
 			await (await deps.getHost()).setAutomaticUpdates(id, enabled);
 			return json({ automaticUpdates: enabled });
-		}),
+		}, "catalog_request_failed"),
 		updateSettings: (id: string, request: Request) => handle(async () => {
 			if (!PLUGIN_ID_PATTERN.test(id)) throw new PluginHostError(400, "Invalid plugin ID");
 			const host = await deps.getHost();
@@ -154,7 +165,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 		}),
 		list: (request: Request) => handle(async () => {
 			const host = await deps.getHost();
-			if (!host.communityEnabled()) throw new PluginHostError(409, "Turn on community plugins before browsing.");
+			if (!host.communityEnabled()) throw new CatalogError(409, "Turn on community plugins before browsing.", "catalog_disabled");
 			const { plugins } = await feed(request.signal);
 			const offers: CommunityOffer[] = plugins.map(listing => {
 				const release = releaseFor(listing);
@@ -172,7 +183,7 @@ export function createCommunityPluginCatalog(deps: { fetch?: typeof fetch; getHo
 				const snapshot = parseCommunityReadme(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
 				if (snapshot.repository !== listing.repository) throw new Error("README source does not match catalog");
 				return json(snapshot);
-			} catch { throw new PluginHostError(503, "The plugin README is unavailable. Try again later."); }
+			} catch { throw new CatalogError(503, "The plugin README is unavailable. Try again later.", "catalog_readme_unavailable"); }
 		}),
 		readmeImage: (id: string, request: Request) => handle(async () => {
 			const params = new URL(request.url).searchParams;

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { SERVER_EVENT_TYPES, type PluginFrontendModule, type ServerEvent } from "@/src/core";
 import { useNotifyHub } from "@/components/server-events";
@@ -10,11 +10,42 @@ import { BUILTIN_MERMAID_LANGUAGE, reservedToolRendererNames } from "@/component
 import { rightPanelLayouts } from "./right-panel-layout";
 import { openRegisteredSidePanel } from "./right-panel-restoration";
 import { closeRegisteredPageWindow, openRegisteredPageWindow } from "./registered-page-windows";
+import { useI18n } from "@/lib/i18n/provider";
+import { translate, type AppLocale, type MessageKey, type Translate } from "@/lib/i18n";
 
 const EMPTY: PluginSnapshot = { plugins: [], codeBlocks: [], toolRenderers: [], directory: "", conflicts: [], loading: true, refreshing: false };
 const emptySubscribe = () => () => {};
 const emptySnapshot = () => EMPTY;
 const PluginsContext = createContext<{ manager: PluginFrontendManager | null; snapshot: PluginSnapshot; uiStore: ReturnType<typeof createPluginUiStore> | null }>({ manager: null, snapshot: EMPTY, uiStore: null });
+
+const BUILTIN_PLUGIN_META: Readonly<Record<string, { name: MessageKey; description: MessageKey }>> = {
+	"flashcards": { name: "builtinPlugin.flashcards.name", description: "builtinPlugin.flashcards.description" },
+	"coding-questions": { name: "builtinPlugin.codingQuestions.name", description: "builtinPlugin.codingQuestions.description" },
+	"drawing-pad": { name: "builtinPlugin.drawingPad.name", description: "builtinPlugin.drawingPad.description" },
+	"rich-code-blocks": { name: "builtinPlugin.richCodeBlocks.name", description: "builtinPlugin.richCodeBlocks.description" },
+	"session-notes": { name: "builtinPlugin.sessionNotes.name", description: "builtinPlugin.sessionNotes.description" },
+};
+
+function localizePluginSnapshot(snapshot: PluginSnapshot, t: Translate): PluginSnapshot {
+	return {
+		...snapshot,
+		plugins: snapshot.plugins.map((plugin) => {
+			const meta = BUILTIN_PLUGIN_META[plugin.info.id];
+			if (!meta || !plugin.info.manifest) return plugin;
+			return {
+				...plugin,
+				info: {
+					...plugin.info,
+					manifest: {
+						...plugin.info.manifest,
+						name: t(meta.name),
+						description: t(meta.description),
+					},
+				},
+			};
+		}),
+	};
+}
 
 /** A deferred last-release makes React StrictMode's setup/cleanup/setup one
  * activation lifetime, while a genuine provider teardown still disposes. */
@@ -63,7 +94,7 @@ declare global {
 /** The external module must be imported by the BROWSER, not rewritten into a
  * Next/Webpack chunk. This public module installs the native import wrapper;
  * await its load event before ever asking it to import a package asset. */
-export async function importPluginModule(url: string): Promise<PluginFrontendModule> {
+export async function importPluginModule(url: string, locale: AppLocale = "en"): Promise<PluginFrontendModule> {
 	if (!window.__lhImportPlugin) {
 		window.__lhPluginLoader ??= new Promise<void>((resolve, reject) => {
 			const script = document.createElement("script");
@@ -71,9 +102,9 @@ export async function importPluginModule(url: string): Promise<PluginFrontendMod
 			script.src = "/plugin-loader.js";
 			script.onload = () => {
 				if (window.__lhImportPlugin) resolve();
-				else reject(new Error("Plugin module loader did not initialize"));
+				else reject(new Error(translate(locale, "pluginsHost.loader.initFailed")));
 			};
-			script.onerror = () => { script.remove(); reject(new Error("Plugin module loader could not be loaded")); };
+			script.onerror = () => { script.remove(); reject(new Error(translate(locale, "pluginsHost.loader.loadFailed"))); };
 			document.head.appendChild(script);
 		}).catch(error => { window.__lhPluginLoader = undefined; throw error; });
 		await window.__lhPluginLoader;
@@ -85,6 +116,8 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 	const hub = useNotifyHub();
 	if (!hub) throw new Error("useNotifyHub requires <ServerEventsProvider>");
 	const router = useRouter();
+	const { locale, t } = useI18n();
+	const initialLocale = useRef(locale);
 	const routerRef = useRef(router);
 	routerRef.current = router;
 	const [manager, setManager] = useState<PluginFrontendManager | null>(null);
@@ -92,8 +125,9 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 	useEffect(() => {
 		if (!window.__lhPluginWindow || window.__lhPluginWindow.disposed) {
 			window.__lhPluginWindow = createPluginWindowOwner({
+				locale: initialLocale.current,
 				reservedCodeBlockLanguages: [BUILTIN_MERMAID_LANGUAGE], reservedToolNames: reservedToolRendererNames(),
-				fetch: (...args) => fetch(...args), importModule: importPluginModule,
+				fetch: (...args) => fetch(...args), importModule: url => importPluginModule(url, initialLocale.current),
 				pathname: () => window.location.pathname, navigate: path => routerRef.current.push(path),
 				openSettings: pluginId => window.dispatchEvent(new CustomEvent("lh:open-plugin-settings", { detail: pluginId })),
 				style: (url, onError) => {
@@ -118,7 +152,8 @@ export function PluginsProvider({ children }: { children: ReactNode }) {
 		offs.push(hub.onResync(() => manager.resync()));
 		return () => { for (const off of offs) off(); };
 	}, [hub, manager]);
-	const snapshot = useSyncExternalStore(manager?.subscribe ?? emptySubscribe, manager?.getSnapshot ?? emptySnapshot, emptySnapshot);
+	const rawSnapshot = useSyncExternalStore(manager?.subscribe ?? emptySubscribe, manager?.getSnapshot ?? emptySnapshot, emptySnapshot);
+	const snapshot = useMemo(() => localizePluginSnapshot(rawSnapshot, t), [rawSnapshot, t]);
 	return <PluginsContext.Provider value={{ manager, snapshot, uiStore }}>{children}</PluginsContext.Provider>;
 }
 

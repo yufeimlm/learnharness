@@ -22,6 +22,7 @@ import {
 	rootRem,
 } from "@/components/question-layout";
 import { useQuestionLayout, type QuestionLayoutRequest } from "@/components/use-question-layout";
+import { useI18n } from "@/lib/i18n/provider";
 
 /** The nearest scrolling ancestor (the transcript), for "near the screen". */
 function scrollParent(el: HTMLElement): HTMLElement | null {
@@ -48,6 +49,7 @@ export function AnsweredCard(props: AnsweredCardProps) {
  * committed answer (including its reasoning) behind Answer, with no verdict.
  */
 function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCardProps) {
+	const { t } = useI18n();
 	const answer = answerForPresentation(savedAnswer, input);
 	const optionLetters = answeredOptionLetters(savedAnswer, input);
 
@@ -98,7 +100,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 		? { available: cardInner, base: geometry.base, floor: geometry.floor, key: fontKey }
 		: null;
 	const multiSelect = (answer.kind === "quiz" ? parseQuizInput(input)?.multiSelect : parseAskInput(input)?.multiSelect) ?? false;
-	const label = questionCardLabel(answer.tool, answer.kind, answer.questionType);
+	const label = questionCardLabel(answer.tool, answer.kind, answer.questionType, t);
 	const layout = useQuestionLayout({
 		cacheId: `answered|${toolCallId ?? ""}`,
 		request,
@@ -120,7 +122,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				context: detailsRef.current,
 				options: labels,
 				optionLetters: answer.options?.map(({ index }) => optionLetters.get(index)),
-			});
+			}, t);
 			return { root: live.root, ...standIn, media: { question: live.question, options: live.options } };
 		},
 	});
@@ -166,11 +168,11 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				{label}
 				{isQuiz &&
 					(answer.dontKnow ? (
-						<StatusBadge text="Didn't know" color={QUESTION_NEUTRAL_STATUS_COLOR} />
+						<StatusBadge text={t("chatCore.answered.didntKnow")} color={QUESTION_NEUTRAL_STATUS_COLOR} />
 					) : answer.correct ? (
-						<StatusBadge text="correct" color="var(--lh-success)" />
+						<StatusBadge text={t("chatCore.answered.correct")} color="var(--lh-success)" />
 					) : (
-						<StatusBadge text="incorrect" color="var(--lh-error)" />
+						<StatusBadge text={t("chatCore.answered.incorrect")} color="var(--lh-error)" />
 					))}
 			</div>
 			<QuestionTranscriptPrompt question={answer.questionText} details={parsedDetails} questionRef={questionTextRef} detailsRef={detailsRef} />
@@ -227,7 +229,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				<ConfidenceReadout value={answer.confidence} className="mt-3" data-testid="answered-confidence" />
 			)}
 			{answer.dontKnow && isQuiz && (
-				<div className="mt-2 text-sm text-muted-foreground">Answered “I don't know”.</div>
+				<div className="mt-2 text-sm text-muted-foreground">{t("chatCore.answered.dontKnowNote")}</div>
 			)}
 			</div>
 			</div>
@@ -239,7 +241,7 @@ function AnsweredQuestion({ answer: savedAnswer, input, toolCallId }: AnsweredCa
 				    the accent lift read too light); rail only, heights identical. */
 				<ThinkingBlock
 					testId="your-thinking"
-					label="YOUR THINKING"
+					label={t("chatCore.thinking.yourThinking")}
 					text={answer.thinking ?? answer.note ?? ""}
 					images={answer.images?.thinking}
 					inCard

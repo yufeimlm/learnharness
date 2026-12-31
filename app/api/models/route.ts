@@ -1,5 +1,6 @@
 import { modelCatalogHttp, refreshConnectionCatalog, refreshModelCatalog } from "@/src/server";
 import type { ModelCatalogHttpRefreshResponse } from "@/src/core";
+import { errorResponse } from "@/src/server";
 
 const headers = { "Cache-Control": "no-store" };
 
@@ -20,6 +21,10 @@ export async function GET() {
 export async function POST() {
 	let outcome;
 	try { outcome = await refreshModelCatalog(); }
-	catch { return Response.json({ error: "Model catalog refresh failed" }, { status: 502, headers }); }
+	catch {
+		const response = errorResponse(502, "model_catalog_refresh_failed", "Model catalog refresh failed");
+		response.headers.set("Cache-Control", "no-store");
+		return response;
+	}
 	return Response.json({ outcome, catalog: modelCatalogHttp() } satisfies ModelCatalogHttpRefreshResponse, { headers });
 }

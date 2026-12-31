@@ -1,4 +1,5 @@
 import type { NoteSnapshot, NoteStorage } from "./storage.ts";
+import { createTranslator, type Translator } from "./i18n.ts";
 
 export const AUTOSAVE_MS = 500;
 export const CONFLICT_MESSAGE = "This note changed outside this editor. Your text is still here, but it was not saved.";
@@ -47,7 +48,8 @@ export class NoteDocument {
   private reset = 0;
 
   constructor(private readonly id: string, private readonly storage: NoteStorage, private readonly idle: () => void,
-    private readonly schedule: Schedule, private readonly signal: AbortSignal, private readonly changed: () => void) {}
+    private readonly schedule: Schedule, private readonly signal: AbortSignal, private readonly changed: () => void,
+    private readonly t: Translator) {}
 
   get dirty() { return this.version !== this.saved; }
 
@@ -139,8 +141,9 @@ export class NoteDocument {
           try { result = await this.storage.save(this.id, text, this.revision); }
           catch (error) { this.error = { kind: "save", message: message(error) }; throw error; }
           if (result.status === "conflict") {
-            this.error = { kind: "conflict", message: CONFLICT_MESSAGE };
-            throw new Error(CONFLICT_MESSAGE);
+            const conflict = this.t("documents.conflict");
+            this.error = { kind: "conflict", message: conflict };
+            throw new Error(conflict);
           }
           this.revision = result.revision;
           this.saved = captured.version;
@@ -179,7 +182,7 @@ export class NoteDocument {
       this.error = null;
       this.reset++;
     } catch (error) {
-      this.error = { kind: "conflict", message: `${CONFLICT_MESSAGE} Could not load the saved note: ${message(error)}` };
+      this.error = { kind: "conflict", message: this.t("documents.conflictLoadFailed", { message: message(error) }) };
     } finally {
       this.reloading = false;
       this.publish();
@@ -194,7 +197,8 @@ export class NoteDocument {
   }
 }
 
-export function createDocuments(storage: NoteStorage, signal: AbortSignal, schedule = scheduleTimeout, dirtyChanged?: (dirty: boolean) => void) {
+export function createDocuments(storage: NoteStorage, signal: AbortSignal, schedule = scheduleTimeout, dirtyChanged?: (dirty: boolean) => void,
+  t: Translator = createTranslator("en")) {
   const documents = new Map<string, NoteDocument>();
   let dirty = false;
   function changed() {
@@ -209,7 +213,7 @@ export function createDocuments(storage: NoteStorage, signal: AbortSignal, sched
     signal.throwIfAborted();
     const existing = documents.get(id);
     if (existing) return existing;
-    const document = new NoteDocument(id, storage, () => { if (documents.get(id) === document) documents.delete(id); }, schedule, signal, changed);
+    const document = new NoteDocument(id, storage, () => { if (documents.get(id) === document) documents.delete(id); }, schedule, signal, changed, t);
     documents.set(id, document);
     return document;
   }

@@ -1,3 +1,5 @@
+import { createTranslator } from "./i18n.ts";
+
 export const TEX_ERROR_BYTES = 2048;
 
 /** Diagnostics cross the worker boundary as bounded plain text, never markup or
@@ -8,12 +10,17 @@ export function boundTexError(message: string): string {
   return bytes.length <= TEX_ERROR_BYTES ? clean : new TextDecoder().decode(bytes.subarray(0, TEX_ERROR_BYTES - 3), { stream: true }) + "…";
 }
 
-export function texErrorMessage(error: unknown, source: string): string {
-  const message = error instanceof Error ? error.message : "TeX rendering failed.";
+export function texErrorMessage(error: unknown, source: string, locale?: unknown): string {
+  const t = createTranslator(locale);
+  const message = error instanceof Error ? error.message : t("tex.renderFailed");
   const log = error && typeof error === "object" && "texLog" in error && typeof error.texLog === "string" ? error.texLog : "";
   const lines = log.slice(0, 4096).split(/\r\n|[\r\n]/);
   const first = lines.findIndex(line => line.startsWith("! "));
-  if (first < 0) return boundTexError(message);
+  if (first < 0) {
+    if (message === "TeX compilation failed.") return boundTexError(t("tex.compilationFailedBare"));
+    if (message === "TeX rendering failed.") return boundTexError(t("tex.renderFailed"));
+    return boundTexError(message);
+  }
   const details = [lines[first]!.slice(2).trim()];
   let lineNumber: number | undefined;
   let excerpt = "";
@@ -33,6 +40,6 @@ export function texErrorMessage(error: unknown, source: string): string {
   // A package's own error can report a line in its .sty file. Only attribute
   // it to saved source when the engine's actual excerpt agrees with that line.
   const agrees = originalLine && excerpt && originalLine.replace(/\s+/g, " ").includes(excerpt.replace(/\s+/g, " "));
-  const context = agrees ? ` Line ${lineNumber}: ${originalLine.slice(0, 400)}` : "";
-  return boundTexError(`TeX compilation failed: ${details.join(" ")}${context}`);
+  const context = agrees ? t("tex.context", { line: lineNumber!, source: originalLine.slice(0, 400) }) : "";
+  return boundTexError(t("tex.compilationFailed", { details: details.join(" "), context }));
 }

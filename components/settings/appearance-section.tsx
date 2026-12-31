@@ -32,9 +32,10 @@
  */
 
 import { useEffect, useRef, useState } from "react";
+import type { MessageKey, Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 import {
 	DISCLOSURE_KINDS,
-	DISCLOSURES,
 	EXTRACTION_CHUNK_TOKENS_FLOOR,
 	TRANSCRIPT_WIDTH_MAX_REM,
 	TRANSCRIPT_WIDTH_MIN_REM,
@@ -59,8 +60,8 @@ const TRANSCRIPT_FULL_POSITION = TRANSCRIPT_WIDTH_MAX_REM + TRANSCRIPT_WIDTH_STE
 
 /** The transcript width's label: px at the root's 16px rem, or Full.
  *  Exported for tests. */
-export function transcriptWidthLabel(rem: number | null): string {
-	return rem === null ? "Full" : `${rem * 16}px`;
+export function transcriptWidthLabel(rem: number | null, t?: Translate): string {
+	return rem === null ? (t ? t("settingsMore.appearance.transcriptFull") : "Full") : `${rem * 16}px`;
 }
 
 /**
@@ -69,6 +70,7 @@ export function transcriptWidthLabel(rem: number | null): string {
  * native `change` (release / keyboard step) — not one write per tick.
  */
 function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCommit: (rem: number | null) => void }) {
+	const { t } = useI18n();
 	const position = value ?? TRANSCRIPT_FULL_POSITION;
 	const [draft, setDraft] = useState(position);
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -91,8 +93,8 @@ function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCo
 			<input
 				ref={inputRef}
 				type="range"
-				aria-label="Transcript width"
-				aria-valuetext={transcriptWidthLabel(draftRem)}
+				aria-label={t("settingsMore.appearance.transcriptWidth")}
+				aria-valuetext={transcriptWidthLabel(draftRem, t)}
 				data-testid="input-transcript-width"
 				min={TRANSCRIPT_WIDTH_MIN_REM}
 				max={TRANSCRIPT_FULL_POSITION}
@@ -101,7 +103,7 @@ function TranscriptWidthSlider({ value, onCommit }: { value: number | null; onCo
 				onChange={(e) => setDraft(Number(e.target.value))}
 				className="h-1.5 w-40 accent-primary"
 			/>
-			<span data-testid="transcript-width-value" className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">{transcriptWidthLabel(draftRem)}</span>
+			<span data-testid="transcript-width-value" className="w-12 text-right text-[11px] tabular-nums text-muted-foreground">{transcriptWidthLabel(draftRem, t)}</span>
 		</span>
 	);
 }
@@ -153,19 +155,25 @@ export function composeFontFamily(
 }
 
 /** The Colors grid's labels and the one hint that explains a key. */
-const COLOR_LABELS: Record<ThemeColorKey, { label: string; note?: string }> = {
-	background: { label: "Background" },
-	accent: { label: "Accent", note: "Focus rings, toggles, selection" },
-	surface: { label: "Surface", note: "Cards, inputs, sidebar" },
-	bold: { label: "Bold" },
-	border: { label: "Border" },
-	italic: { label: "Italic" },
-	text: { label: "Text" },
-	code: { label: "Inline code" },
-	textMuted: { label: "Muted text" },
-	error: { label: "Error" },
-	success: { label: "Success" },
-	warning: { label: "Warning" },
+const COLOR_LABELS: Record<ThemeColorKey, { label: MessageKey; note?: MessageKey }> = {
+	background: { label: "settingsMore.appearance.color.background" },
+	accent: { label: "settingsMore.appearance.color.accent", note: "settingsMore.appearance.colorNote.accent" },
+	surface: { label: "settingsMore.appearance.color.surface", note: "settingsMore.appearance.colorNote.surface" },
+	bold: { label: "settingsMore.appearance.color.bold" },
+	border: { label: "settingsMore.appearance.color.border" },
+	italic: { label: "settingsMore.appearance.color.italic" },
+	text: { label: "settingsMore.appearance.color.text" },
+	code: { label: "settingsMore.appearance.color.code" },
+	textMuted: { label: "settingsMore.appearance.color.textMuted" },
+	error: { label: "settingsMore.appearance.color.error" },
+	success: { label: "settingsMore.appearance.color.success" },
+	warning: { label: "settingsMore.appearance.color.warning" },
+};
+
+const DISCLOSURE_LABELS: Record<DisclosureKind, MessageKey> = {
+	userThinking: "settingsMore.appearance.disclosure.userThinking",
+	why: "settingsMore.appearance.disclosure.why",
+	agentThinking: "settingsMore.appearance.disclosure.agentThinking",
 };
 
 /** The legacy test ids of the three pre-theme rows (kept stable). */
@@ -223,10 +231,14 @@ function ColorOverrideRow({
 	effective: string;
 	onCommit: (next: string) => boolean | Promise<boolean>;
 }) {
-	const { label, note } = COLOR_LABELS[colorKey];
-	const empty = `Empty = ${themeColor}`;
+	const { t } = useI18n();
+	const { label: labelKey, note: noteKey } = COLOR_LABELS[colorKey];
+	const label = t(labelKey);
+	const note = noteKey ? t(noteKey) : undefined;
+	const empty = t("settingsMore.appearance.emptyColor", { color: themeColor });
+	const hint = note ? t("settingsMore.appearance.hintWithEmpty", { note, empty }) : empty;
 	return (
-		<SettingsRow label={label} hint={note ? `${note} · ${empty}` : empty} testid={`row-color-${colorKey}`}>
+		<SettingsRow label={label} hint={hint} testid={`row-color-${colorKey}`}>
 			<span className="flex items-center gap-2">
 				<span
 					aria-hidden
@@ -237,7 +249,7 @@ function ColorOverrideRow({
 				<CommitInput
 					value={value}
 					placeholder={themeColor}
-					ariaLabel={`${label.toLowerCase()} hex`}
+					ariaLabel={t("settingsMore.appearance.hexAria", { label: label.toLowerCase() })}
 					testid={LEGACY_TESTIDS[colorKey] ?? `input-color-${colorKey}`}
 					onCommit={onCommit}
 				/>
@@ -255,6 +267,7 @@ export function AppearanceSection({
 	/** PUT the whole appearance section; the page re-applies on success. */
 	onSectionChange: (next: AppearanceSettings) => boolean | Promise<boolean>;
 }) {
+	const { t } = useI18n();
 	const { appearance: resolved, activeTheme, colors, themes, refreshThemes } = useAppearance();
 	const md = appearance?.mdRendering;
 
@@ -356,9 +369,9 @@ export function AppearanceSection({
 			<div data-testid="group-colors" className="mt-5 flex flex-col gap-2">
 				<div className="flex items-end justify-between gap-4">
 					<p className="text-xs uppercase tracking-widest text-muted-foreground">
-						Colors{" "}
+						{t("settingsMore.appearance.colors")}{" "}
 						<span className="normal-case tracking-normal text-muted-foreground/70">
-							· overrides on top of the theme, kept when you switch
+							{t("settingsMore.appearance.colorsHint")}
 						</span>
 					</p>
 					<button
@@ -367,7 +380,7 @@ export function AppearanceSection({
 						onClick={() => onSectionChange(clearColorOverrides(appearance))}
 						className="h-6 shrink-0 rounded-sm px-2 font-ui text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 					>
-						Reset all
+						{t("settingsMore.appearance.colorsReset")}
 					</button>
 				</div>
 				<div className="grid grid-cols-2 gap-x-10 gap-y-2">
@@ -383,10 +396,10 @@ export function AppearanceSection({
 					))}
 				</div>
 			</div>
-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Typography</p>
+			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">{t("settingsMore.appearance.typography")}</p>
 			<SettingsRow
-				label="Reading font"
-				hint={`Empty = ${DEFAULT_READING_FONT}`}
+				label={t("settingsMore.appearance.readingFont")}
+				hint={t("settingsMore.appearance.emptyFont", { font: DEFAULT_READING_FONT })}
 				testid="row-font"
 			>
 				<span ref={fontMenuOpen ? menuAnchorRef : undefined} className="relative flex items-center gap-2">
@@ -400,7 +413,7 @@ export function AppearanceSection({
 						const triggerButton = (
 							<SettingsMenuTrigger
 								value={appearance?.fontFamily || DEFAULT_READING_FONT}
-								aria-label="Reading font"
+								aria-label={t("settingsMore.appearance.readingFont")}
 								aria-expanded={fontMenuOpen}
 								data-testid="font-trigger"
 								onClick={openFontMenu}
@@ -410,7 +423,7 @@ export function AppearanceSection({
 						return fontMenuOpen ? (
 							triggerButton
 						) : (
-							<Hint label="Choose from your installed fonts" side="left">
+							<Hint label={t("settingsMore.appearance.fontHint")} side="left">
 								{triggerButton}
 							</Hint>
 						);
@@ -432,21 +445,21 @@ export function AppearanceSection({
 										? undefined
 										: localFonts === null
 											? enumEmpty
-												? "Common families — installed fonts could not be read"
-												: "Common families — your installed list needs the desktop app"
-											: "Your installed fonts"
+												? t("settingsMore.appearance.fontFooterUnreadable")
+												: t("settingsMore.appearance.fontFooterDesktop")
+											: t("settingsMore.appearance.fontFooterInstalled")
 								}
 							/>
 						</MenuShell>
 					)}
 				</span>
 			</SettingsRow>
-			<SettingsRow label="Reading font size" hint={`${resolved.proseFontSize}px`} testid="row-prose-size">
+			<SettingsRow label={t("settingsMore.appearance.readingFontSize")} hint={`${resolved.proseFontSize}px`} testid="row-prose-size">
 				<CommitInput
 					type="number"
 					value={String(appearance?.proseFontSize ?? "")}
 					placeholder="16"
-					ariaLabel="prose font size"
+					ariaLabel={t("settingsMore.appearance.proseFontSizeAria")}
 					testid="input-prose-size"
 					onCommit={(v) => {
 						// Empty = factory default (owner, fix wave): omit the key so the record
@@ -461,33 +474,33 @@ export function AppearanceSection({
 					}}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Code ligatures" testid="row-code-ligatures">
+			<SettingsRow label={t("settingsMore.appearance.codeLigatures")} testid="row-code-ligatures">
 				<Toggle
 					checked={resolved.codeLigatures}
-					label="Code ligatures"
+					label={t("settingsMore.appearance.codeLigatures")}
 					onChange={(on) => onSectionChange({ ...appearance, codeLigatures: on })}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Session names in serif" testid="row-session-serif">
+			<SettingsRow label={t("settingsMore.appearance.sessionNamesSerif")} testid="row-session-serif">
 				<Toggle
 					checked={appearance?.sessionNameSerif ?? true}
-					label="session names serif"
+					label={t("settingsMore.appearance.sessionNamesSerifToggle")}
 					onChange={(on) => onSectionChange({ ...appearance, sessionNameSerif: on })}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Compact session list" testid="row-compact-session-list">
+			<SettingsRow label={t("settingsMore.appearance.compactSessionList")} testid="row-compact-session-list">
 				<Toggle
 					checked={resolved.compactSessionList}
-					label="Compact session list"
+					label={t("settingsMore.appearance.compactSessionList")}
 					onChange={(on) => onSectionChange({ ...appearance, compactSessionList: on })}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Heading weight" hint={`${resolved.mdRendering.headingWeight}`} testid="row-heading-weight">
+			<SettingsRow label={t("settingsMore.appearance.headingWeight")} hint={`${resolved.mdRendering.headingWeight}`} testid="row-heading-weight">
 				<CommitInput
 					type="number"
 					value={String(md?.headingWeight ?? "")}
 					placeholder="900"
-					ariaLabel="heading weight"
+					ariaLabel={t("settingsMore.appearance.headingWeightAria")}
 					testid="input-heading-weight"
 					onCommit={(v) => {
 						// Empty = factory default (owner, fix wave): Number("") is 0, so
@@ -504,17 +517,17 @@ export function AppearanceSection({
 					}}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Transcript width" testid="row-transcript-width">
+			<SettingsRow label={t("settingsMore.appearance.transcriptWidth")} testid="row-transcript-width">
 				<TranscriptWidthSlider
 					value={resolved.transcriptMaxWidth}
 					// Full = absence (the unset representation for numbers).
 					onCommit={(rem) => { void onSectionChange({ ...appearance, transcriptMaxWidth: rem ?? undefined }); }}
 				/>
 			</SettingsRow>
-			<SettingsRow label="Adapt question layout" testid="row-adaptive-questions">
+			<SettingsRow label={t("settingsMore.appearance.adaptiveQuestions")} testid="row-adaptive-questions">
 				<Toggle
 					checked={resolved.adaptiveQuestions}
-					label="Adapt question layout"
+					label={t("settingsMore.appearance.adaptiveQuestions")}
 					onChange={(on) => onSectionChange({ ...appearance, adaptiveQuestions: on })}
 				/>
 			</SettingsRow>
@@ -523,15 +536,16 @@ export function AppearanceSection({
 }
 
 export function StartExpandedSwitches({ onToggle }: { onToggle: (kind: DisclosureKind) => void }) {
+	const { t } = useI18n();
 	const { appearance } = useAppearance();
 	return (
 		<>
-			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">Start expanded</p>
+			<p className="mt-5 mb-2 text-xs uppercase tracking-widest text-muted-foreground">{t("settingsMore.appearance.startExpanded")}</p>
 			{DISCLOSURE_KINDS.map((kind) => (
-				<SettingsRow key={kind} label={DISCLOSURES[kind].label} testid={`row-expand-${kind}`}>
+				<SettingsRow key={kind} label={t(DISCLOSURE_LABELS[kind])} testid={`row-expand-${kind}`}>
 					<Toggle
 						checked={appearance.expandByDefault[kind]}
-						label={DISCLOSURES[kind].label}
+						label={t(DISCLOSURE_LABELS[kind])}
 						onChange={() => onToggle(kind)}
 					/>
 				</SettingsRow>
@@ -547,6 +561,7 @@ export function GraphSection({
 	graph: GraphSettings | undefined;
 	onSectionChange: (next: GraphSettings) => boolean | Promise<boolean>;
 }) {
+	const { t } = useI18n();
 	// Wave 7 collapse (owner ruling 2026-09-23): the section is the MASTER
 	// SWITCH — the embedding/clustering/labeling rungs are gone; clustering
 	// is the free birth-session partition derived on read, labels ARE session
@@ -567,10 +582,10 @@ export function GraphSection({
 			    switch below arrived: off ≠ no graph, off = the graph stops
 			    growing. The testid keeps the old name's shape (row-enabled) so
 			    this stays one rename, not a test re-pin. */}
-			<SettingsRow label="Extraction" hint="Off = the graph stops growing" testid="graph-row-enabled">
+			<SettingsRow label={t("settingsMore.appearance.extraction")} hint={t("settingsMore.appearance.extractionHint")} testid="graph-row-enabled">
 				<Toggle
 					checked={graph?.enabled ?? true}
-					label="extraction enabled"
+					label={t("settingsMore.appearance.extractionEnabled")}
 					onChange={(on) =>
 						// Compose, never replace-whole (the section PUT is, but the
 					// row must not drop its sibling field — fixed with the budget
@@ -583,23 +598,23 @@ export function GraphSection({
 			    round): display-only. Off = the home shows the chains view
 			    instead of the canvas. The ledgers, the pipeline, everything
 			    data keeps working — that is the extraction switch above. */}
-			<SettingsRow label="Graph rendering" hint="Off = home shows the chains view" testid="graph-row-rendering">
+			<SettingsRow label={t("settingsMore.appearance.graphRendering")} hint={t("settingsMore.appearance.graphRenderingHint")} testid="graph-row-rendering">
 				<Toggle
 					checked={graph?.rendering ?? true}
-					label="graph rendering enabled"
+					label={t("settingsMore.appearance.graphRenderingEnabled")}
 					onChange={(on) => onSectionChange({ ...graph, rendering: on })}
 				/>
 			</SettingsRow>
 			<SettingsRow
-				label="Extraction chunk budget"
-				hint={`${resolved.extractionChunkTokens} tok`}
+				label={t("settingsMore.appearance.chunkBudget")}
+				hint={t("settingsMore.appearance.chunkBudgetHint", { tokens: resolved.extractionChunkTokens })}
 				testid="graph-row-chunk-tokens"
 			>
 				<CommitInput
 					type="number"
 					value={String(graph?.extractionChunkTokens ?? "")}
 					placeholder={String(resolved.extractionChunkTokens)}
-					ariaLabel="extraction chunk budget"
+					ariaLabel={t("settingsMore.appearance.chunkBudgetAria")}
 					testid="input-chunk-tokens"
 					onCommit={(v) => {
 						// Empty = factory default (the fix-wave discipline): absence is

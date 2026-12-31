@@ -1,8 +1,14 @@
 // Page-bound review, using only the public plugin UI and RPC contracts.
 import { uuid } from './uuid.js';
-const ratings = ["Again", "Hard", "Good", "Easy"];
-const ratingOptions = label => {
-  const color = `var(--fc-rating-${label.toLowerCase()})`;
+import { createTranslator, normalizeLocale, translateError } from './i18n.js';
+const ratings = [
+  { id: "again", key: "review.rating.again" },
+  { id: "hard", key: "review.rating.hard" },
+  { id: "good", key: "review.rating.good" },
+  { id: "easy", key: "review.rating.easy" },
+];
+const ratingOptions = id => {
+  const color = `var(--fc-rating-${id})`;
   const tint = percent => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
   return { variant: "custom", colors: {
     background: tint(12), text: color, border: tint(55),
@@ -11,18 +17,17 @@ const ratingOptions = label => {
     focusVisible: { border: color, ring: tint(50) },
   } };
 };
-const message = error => error instanceof Error ? error.message : String(error);
 const el = (tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 };
-const interval = ms => {
-  if (ms < 60000) return `${Math.max(1, Math.round(ms / 1000))}s`;
-  if (ms < 3600000) return `${Math.round(ms / 60000)}m`;
-  if (ms < 86400000) return `${Math.round(ms / 3600000)}h`;
-  return `${Math.round(ms / 86400000)}d`;
+const interval = (ms, t) => {
+  if (ms < 60000) return t("format.seconds", { value: Math.max(1, Math.round(ms / 1000)) });
+  if (ms < 3600000) return t("format.minutes", { value: Math.round(ms / 60000) });
+  if (ms < 86400000) return t("format.hours", { value: Math.round(ms / 3600000) });
+  return t("format.days", { value: Math.round(ms / 86400000) });
 };
 function lifetime(...parents) {
   const controller = new AbortController();
@@ -39,8 +44,11 @@ function lifetime(...parents) {
   return controller;
 }
 
-export function createReviewController({ ctx, signal, button, markdown, onRated }) {
+export function createReviewController({ ctx, signal, button, markdown, onRated, t = createTranslator(ctx.locale) }) {
   const owner = lifetime(signal, ctx.signal);
+  const locale = normalizeLocale(ctx.locale);
+  const dateLocale = locale === "zh-CN" ? "zh-CN" : undefined;
+  const errorText = cause => translateError(locale, cause);
   let active = null;
   const dispose = () => { owner.abort(); active?.close(); };
   owner.signal.addEventListener("abort", () => active?.close(), { once: true });
@@ -71,11 +79,11 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
       const stage = el("div", "fc-review-stage"), title = el("h2", "fc-review-title");
       stage.tabIndex = -1;
       stage.setAttribute("role", "group");
-      stage.setAttribute("aria-label", practice ? "Flashcard practice" : "Flashcard review");
+      stage.setAttribute("aria-label", t(practice ? "review.practiceTitle" : "review.reviewTitle"));
       stage.setAttribute("data-plugin-initial-focus", "");
       title.hidden = true;
       const card = el("div", "fc-review-card"), footer = el("div", "fc-review-footer"), bottom = el("div", "fc-review-bottom");
-      const practiceNote = practice ? el("p", "fc-review-meta fc-practice-note", "Practice mode does not change your review schedule.") : null;
+      const practiceNote = practice ? el("p", "fc-review-meta fc-practice-note", t("review.practiceNote")) : null;
       stage.append(title, card, bottom, footer);
       root.append(stage);
       if (practiceNote) root.append(practiceNote);
@@ -118,9 +126,9 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
         // Capture this presentation's cue so an overlapping stale control cannot
         // reveal consumed material or advance the shared queue a second time.
         const cs = reset(), index = practiceIndex, cue = practiceCards[index];
-        if (!cue) { footer.append(el("p", "fc-review-meta", "Practice complete.")); return; }
+        if (!cue) { footer.append(el("p", "fc-review-meta", t("review.practiceComplete"))); return; }
         const remaining = practiceCards.length - index - 1;
-        const { answer, actions } = question(cue, cs, `${remaining} ${remaining === 1 ? 'card' : 'cards'} remaining`);
+        const { answer, actions } = question(cue, cs, t(remaining === 1 ? "review.remaining.one" : "review.remaining.other", { count: remaining }));
         let revealButton;
         revealAction = () => {
           if (revealed || cs.aborted || index !== practiceIndex) return;
@@ -132,21 +140,23 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
             if (cs.aborted || !revealed || index !== practiceIndex) return;
             focusOwned(); practiceIndex++; nextPractice();
           };
-          control(actions, "Next", () => advanceAction?.(), cs, "Space", { variant: "outline" });
+          control(actions, t("review.next"), () => advanceAction?.(), cs, t("review.space"), { variant: "outline" });
         };
-        revealButton = control(actions, "Reveal answer", () => revealAction?.(), cs, "Space", { variant: "outline" });
+        revealButton = control(actions, t("review.reveal"), () => revealAction?.(), cs, t("review.space"), { variant: "outline" });
       }
-      const retry = (parent, cs) => button(parent, "Retry next card", nextReview, cs);
+      const retry = (parent, cs) => button(parent, t("review.retryNext"), nextReview, cs);
       async function nextReview() {
         if (content.signal.aborted) return;
         const pending = reset();
-        footer.append(el("p", "fc-review-meta", "Loading next card…"));
+        footer.append(el("p", "fc-review-meta", t("review.loadingNext")));
         try {
           const result = await ctx.call("next-review", scope);
           if (pending.aborted) return;
           const cs = reset();
           if (!result.ticket) {
-            footer.append(el("p", "fc-review-meta", result.nextDue ? `No cards ready. Next due ${new Date(result.nextDue).toLocaleString()}.` : "No cards due in this selection."));
+            footer.append(el("p", "fc-review-meta", result.nextDue
+              ? t("review.noCardsNextDue", { date: new Date(result.nextDue).toLocaleString(dateLocale) })
+              : t("review.noCardsDue")));
             if (result.nextDue) {
               const arm = () => {
                 if (cs.aborted) return;
@@ -158,12 +168,12 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
             return;
           }
           const ticket = result.ticket;
-          const { answer, actions, error } = question(ticket, cs, result.remaining === undefined ? undefined : `${result.remaining} ready`);
+          const { answer, actions, error } = question(ticket, cs, result.remaining === undefined ? undefined : t("review.ready", { count: result.remaining }));
           let revealButton, retryButton, revealBusy = false, ratingBusy = false;
           const requests = new Map();
           const failed = cause => {
             if (cs.aborted) return;
-            error.textContent = message(cause);
+            error.textContent = errorText(cause);
             if (!retryButton) retryButton = retry(footer, cs);
           };
           revealAction = async () => {
@@ -202,7 +212,9 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
                 try { void Promise.resolve(onRated?.()).catch(() => {}); } catch { /* A refresh cannot undo an accepted grade. */ }
                 if (!cs.aborted) await nextReview();
               };
-              ratings.forEach((label, index) => ratingButtons.push(control(actions, `${label} · ${interval(result.intervals[index + 1])}`, () => rateAction?.(index + 1), cs, String(index + 1), ratingOptions(label))));
+              ratings.forEach((rating, index) => ratingButtons.push(control(actions, t("review.ratingButton", {
+                label: t(rating.key), interval: interval(result.intervals[index + 1], t),
+              }), () => rateAction?.(index + 1), cs, String(index + 1), ratingOptions(rating.id))));
             } catch (cause) { failed(cause); }
             finally {
               revealBusy = false;
@@ -211,11 +223,11 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
               }
             }
           };
-          revealButton = control(actions, "Reveal answer", () => revealAction?.(), cs, "Space", { variant: "outline" });
+          revealButton = control(actions, t("review.reveal"), () => revealAction?.(), cs, t("review.space"), { variant: "outline" });
         } catch (cause) {
           if (pending.aborted) return;
           const cs = reset();
-          const error = el("p", "fc-error", message(cause)); error.setAttribute("role", "alert"); footer.append(error);
+          const error = el("p", "fc-error", errorText(cause)); error.setAttribute("role", "alert"); footer.append(error);
           retry(footer, cs);
         }
       }
@@ -246,7 +258,7 @@ export function createReviewController({ ctx, signal, button, markdown, onRated 
     try {
       // Capture the active page now, never after awaiting a review RPC. Content
       // can mount either during this call or later; it owns starting the request.
-      handle = ctx.ui.openSurface({ title: practice ? "Flashcard practice" : "Flashcard review", background: "dimmed", content: mount, onClose: close }, { signal: session.signal });
+      handle = ctx.ui.openSurface({ title: t(practice ? "review.practiceTitle" : "review.reviewTitle"), background: "dimmed", content: mount, onClose: close }, { signal: session.signal });
       if (closed) handle.dispose();
     } catch (cause) { close(); throw cause; }
   }

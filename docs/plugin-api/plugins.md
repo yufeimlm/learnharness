@@ -989,6 +989,7 @@ subscriptions and UI expire with this activation; backend work is server-owned.
 ```ts
 export interface PluginFrontendContext {
     readonly manifest: PluginManifest;
+    readonly locale: "en" | "zh-CN";
     readonly signal: AbortSignal;
     cleanup(dispose: PluginCleanup): void;
     registerView(view: PluginView): () => void;
@@ -1042,6 +1043,7 @@ export interface PluginFrontendContext {
 **Member index** (including nested object members; inherited members are defined in the linked base types):
 
 - [manifest](#pluginfrontendcontext-manifest)
+- [locale](#pluginfrontendcontext-locale)
 - [signal](#pluginfrontendcontext-signal)
 - [cleanup](#pluginfrontendcontext-cleanup)
 - [registerView](#pluginfrontendcontext-registerview)
@@ -1080,6 +1082,16 @@ export interface PluginFrontendContext {
 
 ```ts
 readonly manifest: PluginManifest;
+```
+
+### PluginFrontendContext locale
+
+Active first-party UI language for this window. The host reloads the
+window when the preference changes, so an activation sees one stable
+value for its lifetime. Community plugins may ignore it.
+
+```ts
+readonly locale: "en" | "zh-CN";
 ```
 
 ### PluginFrontendContext signal

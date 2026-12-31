@@ -7,6 +7,8 @@ import { useLiveRecording, type LiveRecording } from "@/components/dictation-sta
 import { closestThroughShadow, containsThroughShadow } from "@/components/focus-origin";
 import { isInteractionElementVisible, useOptionalInteractionLayers, type InteractionLayersController } from "@/components/interaction-layers";
 import { Hint } from "@/components/ui/hint";
+import { useI18n } from "@/lib/i18n/provider";
+import type { MessageKey } from "@/lib/i18n";
 
 /** The mic is never on without a visible way to stop it: while a recording's
  * own Stop can't be seen, one other Stop shows. It goes in the page's top
@@ -22,11 +24,11 @@ const SAY_MS = 100;
  * cannot hold the button. */
 const BAR_ROOM_PX = 64;
 
-const WORDS: Record<LiveRecording["kind"], { label: string; name: string; announcement: string }> = {
-	composer: { label: "Stop", name: "Stop dictation", announcement: "Dictation is on" },
-	"side-question": { label: "Stop side question", name: "Stop side question dictation", announcement: "Side question dictation is on" },
-	plugin: { label: "Stop plugin mic", name: "Stop plugin mic dictation", announcement: "Plugin mic dictation is on" },
-};
+const WORDS = {
+	composer: { label: "content.recording.composer.stop", name: "content.recording.composer.stopName", announcement: "content.recording.composer.announcement" },
+	"side-question": { label: "content.recording.side.stop", name: "content.recording.side.stopName", announcement: "content.recording.side.announcement" },
+	plugin: { label: "content.recording.plugin.stop", name: "content.recording.plugin.stopName", announcement: "content.recording.plugin.announcement" },
+} as const satisfies Record<LiveRecording["kind"], { label: MessageKey; name: MessageKey; announcement: MessageKey }>;
 
 type Place = { kind: "bar"; bar: HTMLElement } | { kind: "dialog"; host: HTMLElement } | { kind: "float" };
 /** The one sign on the page, if any. */
@@ -108,20 +110,21 @@ function placeFor(recording: LiveRecording, controller: InteractionLayersControl
 
 /** `compact` drops the words; left out, a narrow window drops them. */
 function SignButton({ recording, compact, namesShortcut }: { recording: LiveRecording; compact?: boolean; namesShortcut: boolean }) {
+	const { t } = useI18n();
 	const words = WORDS[recording.kind];
 	const full = compact === undefined ? "max-[30rem]:hidden" : compact ? "hidden" : "";
 	const small = compact === undefined ? "hidden max-[30rem]:block" : compact ? "" : "hidden";
 	return <>
-		<Hint label={words.name} action={namesShortcut ? "toggle-dictation" : undefined} side="bottom">
+		<Hint label={t(words.name)} action={namesShortcut ? "toggle-dictation" : undefined} side="bottom">
 			{/* A click leaves focus where the learner had it. */}
-			<button type="button" data-testid="recording-sign" aria-label={words.name} disabled={recording.stopping}
+			<button type="button" data-testid="recording-sign" aria-label={t(words.name)} disabled={recording.stopping}
 				onMouseDown={event => event.preventDefault()} onClick={recording.stop}
 				className="flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-destructive/10 px-2 text-xs font-medium text-destructive transition-colors hover:bg-destructive/20">
 				{recording.stopping ? <Loader2Icon aria-hidden className="size-3.5 animate-spin" /> : <>
 					<MicIcon aria-hidden className={`size-3.5 ${full}`} />
 					<SquareIcon aria-hidden className={`size-3.5 ${small}`} fill="currentColor" />
 				</>}
-				<span className={full}>{words.label}</span>
+				<span className={full}>{t(words.label)}</span>
 			</button>
 		</Hint>
 		<span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-destructive" />
@@ -180,6 +183,7 @@ function alignFloatingSign(holder: HTMLDivElement | null): void {
 /** Mounted once: decides where the sign goes, announces it, and draws it
  * wherever no top bar can. */
 export function RecordingSign() {
+	const { t } = useI18n();
 	const recording = useLiveRecording();
 	const controller = useOptionalInteractionLayers();
 	const current = useSign();
@@ -208,9 +212,9 @@ export function RecordingSign() {
 	useEffect(() => {
 		if (!recording) { setSaid(""); return; }
 		if (!words) return;
-		const timer = setTimeout(() => setSaid(words.announcement), SAY_MS);
+		const timer = setTimeout(() => setSaid(t(words.announcement)), SAY_MS);
 		return () => clearTimeout(timer);
-	}, [recording, words]);
+	}, [recording, words, t]);
 	// Inside the open dialog, so it is within that dialog's focus and
 	// screen reader boundary and a click is not a click on the backdrop.
 	const target = place?.kind === "dialog" ? place.host : body;

@@ -4,6 +4,7 @@ import { ClipboardCheckIcon } from "lucide-react";
 import { TranscriptChevron, TranscriptSummary } from "@/components/transcript-entry";
 import { ToolContentResponse } from "@/components/ai-elements/message";
 import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
+import { useI18n } from "@/lib/i18n/provider";
 
 /**
  * The probe conclusion card (docs/archive/probe-teach-split.md §2): renders the
@@ -25,6 +26,7 @@ import { parseProbeDoneInput, type ProbeDoneResult } from "@/src/core";
  * Refusals, malformed calls and the writing fallback remain visible/plain.
  */
 export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unknown; state?: unknown } }) {
+	const { t } = useI18n();
 	const output = part.output as ProbeDoneResult | undefined;
 	const state = typeof part.state === "string" ? part.state : "";
 
@@ -44,12 +46,11 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 
 	const heading = <>
 		<ClipboardCheckIcon className="size-3.5 text-primary" />
-		<span className="min-w-0 truncate">Probe assessment</span>
+		<span className="min-w-0 truncate">{t("content.probe.title")}</span>
 	</>;
-	const note = output && !output.ok ? <>
-		The prober retried: {output.error}
-	</> : state === "output-error" ? "The assessment was malformed — the prober retried with a corrected one."
-		: !strands ? "Writing the assessment…" : null;
+	const note = output && !output.ok ? t("content.probe.retried", { error: output.error ?? "" })
+		: state === "output-error" ? t("content.probe.malformed")
+		: !strands ? t("content.probe.writing") : null;
 
 	if (note || !strands) return (
 		<div data-testid="probe-done-card" className="rounded-xl border bg-card/60 p-3">
@@ -65,7 +66,7 @@ export function ProbeDoneCard({ part }: { part: { input?: unknown; output?: unkn
 			<TranscriptSummary className="rounded-xl p-3 font-medium uppercase tracking-wide hover:bg-accent/40 group-open:rounded-b-none group-open:border-b">
 				{heading}
 				<span className="ml-auto shrink-0 font-normal normal-case tracking-normal text-muted-foreground/70">
-					{strands.length} strand{strands.length === 1 ? "" : "s"}
+					{t(strands.length === 1 ? "content.probe.strandOne" : "content.probe.strandOther", { count: strands.length })}
 				</span>
 				<TranscriptChevron />
 			</TranscriptSummary>

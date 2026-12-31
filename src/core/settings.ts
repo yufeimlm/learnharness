@@ -41,6 +41,7 @@ import { parseFileAccessSettings, type FileAccessSettings } from "./file-access.
 import { parsePluginKindId } from "./session-kinds.ts";
 import { COLOR_OVERRIDE_KEYS, isThemeId, type AppearanceColorOverrides } from "./themes.ts";
 import type { KeyAction } from "./keyboard.ts";
+import { isAppLocale, type AppLocale } from "../../lib/i18n/index.ts";
 
 /** The schema version this code understands. Bump ONLY for breaking shape
  *  changes (a field renamed/meaning changed); pure additions never bump. */
@@ -350,6 +351,8 @@ export const ROLE_SLOT: Readonly<Record<ModelRole, ModelSlotName>> = {
 export interface GeneralSettings {
 	/** Automatic startup/24h update checks (default ON). Manual checks bypass this. */
 	autoUpdate?: boolean;
+	/** Preferred interface language. Absent/invalid falls back to English. */
+	uiLanguage?: AppLocale;
 }
 
 /** One app-wide dictation preference, shared by every composer. */
@@ -590,7 +593,7 @@ export interface UserSettings {
 export interface FactorySettings {
 	version: number;
 	agent: Required<Pick<AgentSettings, "workerRequestConcurrency">>;
-	general: Required<GeneralSettings>;
+	general: Required<Pick<GeneralSettings, "autoUpdate">>;
 	dictation: Required<DictationSettings>;
 	appearance: {
 		theme: string;
@@ -672,6 +675,7 @@ function sanitizeGeneral(raw: Record<string, unknown>): GeneralSettings {
 	const out: GeneralSettings = {};
 	const autoUpdate = boolOrDrop(raw.autoUpdate);
 	if (autoUpdate !== undefined) out.autoUpdate = autoUpdate;
+	if (isAppLocale(raw.uiLanguage)) out.uiLanguage = raw.uiLanguage;
 	return out;
 }
 

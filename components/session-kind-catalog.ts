@@ -10,10 +10,12 @@
  */
 
 import type { ChatKind, PluginRecordKindSummary, PluginSessionKindSummary, PluginSessionShape } from "@/src/core";
+import { createTranslator, type Translate } from "@/lib/i18n";
 import type { PluginMount, PluginSnapshot } from "./plugin-manager.ts";
 
 export const GRAPH_RECORD_ID = "graph";
 export const GRAPH_RECORD_LABEL = "Knowledge graph";
+const EN_TRANSLATE = createTranslator("en");
 
 export interface CatalogSessionKind extends PluginSessionKindSummary {
 	pluginId: string;
@@ -45,7 +47,10 @@ export interface KindCatalog {
 	homeRecords: readonly HomeRecord[];
 }
 
-export function kindCatalog(snapshot: Pick<PluginSnapshot, "plugins" | "recordViews"> & { loading?: boolean }): KindCatalog {
+export function kindCatalog(
+	snapshot: Pick<PluginSnapshot, "plugins" | "recordViews"> & { loading?: boolean },
+	t: Translate = EN_TRANSLATE,
+): KindCatalog {
 	const sessionKinds: CatalogSessionKind[] = [];
 	const recordKinds: CatalogRecordKind[] = [];
 	for (const plugin of snapshot.plugins) {
@@ -55,7 +60,7 @@ export function kindCatalog(snapshot: Pick<PluginSnapshot, "plugins" | "recordVi
 		for (const kind of info.sessionKinds ?? []) sessionKinds.push({ ...kind, pluginId: info.id, pluginName });
 		for (const record of info.recordKinds ?? []) recordKinds.push({ ...record, pluginId: info.id, pluginName });
 	}
-	const homeRecords: HomeRecord[] = [{ id: GRAPH_RECORD_ID, label: GRAPH_RECORD_LABEL }];
+	const homeRecords: HomeRecord[] = [{ id: GRAPH_RECORD_ID, label: t("home.record.graph") }];
 	for (const view of snapshot.recordViews ?? []) {
 		const record = recordKinds.find((kind) => kind.id === view.recordKindId && kind.pluginId === view.pluginId);
 		if (record) homeRecords.push({ id: record.id, label: record.label, pluginId: record.pluginId, mount: view.mount });
@@ -65,12 +70,12 @@ export function kindCatalog(snapshot: Pick<PluginSnapshot, "plugins" | "recordVi
 
 /** The session kinds that write into a record, in switch order: on the
  *  graph Teach, Practice, then plugin kinds naming the graph (q42/q50). */
-export function kindsForRecord(catalog: KindCatalog, recordId: string): HomeKind[] {
+export function kindsForRecord(catalog: KindCatalog, recordId: string, t: Translate = EN_TRANSLATE): HomeKind[] {
 	const plugin = catalog.sessionKinds
 		.filter((kind) => kind.record === recordId)
 		.map((kind) => ({ id: kind.id as ChatKind, label: kind.label, shape: kind.shape ?? "teaching", ...(kind.icon ? { icon: kind.icon } : {}) }));
 	return recordId === GRAPH_RECORD_ID
-		? [{ id: "teach", label: "Teach", shape: "teaching" }, { id: "practice", label: "Practice", shape: "practice" }, ...plugin]
+		? [{ id: "teach", label: t("home.kind.teach"), shape: "teaching" }, { id: "practice", label: t("home.kind.practice"), shape: "practice" }, ...plugin]
 		: plugin;
 }
 

@@ -3,16 +3,18 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { ChatSettings, ModelCatalogEntry, ModelCatalogResponse, ModelsSettings, UserSettings } from "@/src/core";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
+import { useI18n } from "@/lib/i18n/provider";
 import { prettyModel } from "@/components/usage-format";
 import { ModelMenuList, ThinkingMenuList } from "@/components/settings/model-menu";
 import { composeSlotModel } from "@/components/settings/agent-section";
 import { MenuShell } from "@/components/menu-shell";
 import { useInteractionLayers } from "@/components/interaction-layers";
 import { isShownOnPage } from "@/components/plugin-input-focus";
-import { ModelPickerPill } from "@/components/model-picker-pill";
+import { ModelPickerPill, thinkingLevelLabel } from "@/components/model-picker-pill";
 import { Hint } from "@/components/ui/hint";
 import { notifySettingsSaved, useSettingsSaved } from "@/components/settings-signal";
 import { useModelCatalog } from "@/components/model-catalog";
+import { formatApiError } from "@/lib/api-errors";
 export { useModelCatalog } from "@/components/model-catalog";
 import { defaultOrderLevel, populateLevel, THINKING_LABEL } from "@/components/thinking-default";
 
@@ -70,6 +72,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 	seed?: ModelDisplaySeed;
 	onFit?: (modelCells: number, thinkingCells: number) => void;
 }) {
+	const { t, locale } = useI18n();
 	const { catalog, refresh } = useModelCatalog();
 	const [models, setModels] = useState<ModelsSettings | null>();
 	// A successful read with no settings is a legacy session; undefined
@@ -153,7 +156,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 		? defaultOrderLevel(seed.levels) : undefined;
 	const displayLevel = (recordReady ? effectiveLevel : seed?.thinkingLevel) ?? seededLevel;
 	const displayLabel = composerModelLabel(displayId);
-	const thinkingLabel = displayLevel === undefined ? "—" : (THINKING_LABEL[displayLevel] ?? displayLevel);
+	const thinkingLabel = thinkingLevelLabel(displayLevel, t);
 	const fitIdentity = useRef(seed?.model ? `${seed.model.provider}:${seed.model.id}` : undefined);
 	useLayoutEffect(() => {
 		const identity = displayProvider && displayId ? `${displayProvider}:${displayId}` : undefined;
@@ -200,8 +203,12 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 					body: JSON.stringify(next),
 				});
 				if (!res.ok) {
-					const body = (await res.json().catch(() => ({}))) as { error?: string };
-					setError(body.error ?? `settings rejected (${res.status})`);
+					const body = await res.json().catch(() => null);
+					setError(formatApiError({
+						locale, t, body, status: res.status,
+						fallbackKey: "errors.fallback.modelSave",
+						legacyFallbackKey: "chat.models.settingsRejected",
+					}));
 					return;
 				}
 				// Server truth, never the request body (fix wave): a pick
@@ -214,10 +221,10 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				setOpen(null);
 				notifySettingsSaved("models");
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError(t("chat.models.unreachable"));
 			}
 		},
-		[],
+		[t, locale],
 	);
 
 	// The session write seam (chat mode): PUT the per-chat settings route
@@ -235,18 +242,22 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 					body: JSON.stringify(next),
 				});
 				if (!res.ok) {
-					const body = (await res.json().catch(() => ({}))) as { error?: string };
-					setError(body.error ?? `settings rejected (${res.status})`);
+					const body = await res.json().catch(() => null);
+					setError(formatApiError({
+						locale, t, body, status: res.status,
+						fallbackKey: "errors.fallback.modelSave",
+						legacyFallbackKey: "chat.models.settingsRejected",
+					}));
 					return;
 				}
 				const stored = (await res.json().catch(() => null)) as { settings?: ChatSettings } | null;
 				setSession({ settings: stored?.settings ?? next });
 				setOpen(null);
 			} catch {
-				setError("Could not reach the server — try again.");
+				setError(t("chat.models.unreachable"));
 			}
 		},
-		[chatId],
+		[chatId, t, locale],
 	);
 
 	// One apply seam over both write paths: a pick names provider + id +
@@ -322,7 +333,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 		<div ref={containerRef} className="lh-composer-model relative flex items-center gap-1.5" data-testid="model-control"
 			style={{ "--lh-thinking-label-width": `${modelLabelCells(thinkingLabel)}ch` } as CSSProperties}>
 			<Hint
-				label={displayId ? `${displayProvider ? `${displayProvider}:` : ""}${displayId}` : "Model selector"}
+				label={displayId ? `${displayProvider ? `${displayProvider}:` : ""}${displayId}` : t("chat.models.selector")}
 				action="open-model-picker"
 				side="bottom"
 			>
@@ -336,7 +347,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 				// "Thinking" + its real shortcut via the registry (owner interlude
 				// 2026-09-25): ⇧⇥ cycles the level, so "Thinking (⇧⇥)" —
 				// rebind-live like every Hint suffix.
-				label="Thinking"
+				label={t("chat.models.thinking")}
 				action="cycle-thinking"
 				side="bottom"
 			>
@@ -369,7 +380,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 						onPick={pickModel}
 						footer={
 							catalog && catalog.models.length === 0
-								? "No models — add a provider key in Providers"
+								? t("chat.models.noModelsFooter")
 								: undefined
 						}
 					/>
@@ -388,7 +399,7 @@ export function ModelControl({ chatId, onModelChange, seed, onFit }: {
 						levels={catalog ? levels : []}
 						effectiveLevel={effectiveLevel}
 						onPick={(level) => apply(effectiveProvider ?? "", effectiveId ?? "", level as ThinkingLevel)}
-						empty={catalog ? (effectiveId ? `${prettyModel(effectiveId)} has no thinking levels.` : "Pick a model first.") : "Loading…"}
+						empty={catalog ? (effectiveId ? t("chat.models.noThinkingLevels", { model: prettyModel(effectiveId) }) : t("chat.models.pickFirst")) : t("common.loading")}
 					/>
 					{error && <div className="mt-1 text-destructive">{error}</div>}
 				</MenuShell>

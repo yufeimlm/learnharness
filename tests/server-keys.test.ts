@@ -313,10 +313,10 @@ describe("corrupt auth.json: saves and deletes fail, nothing changes", () => {
 		fs.writeFileSync(AUTH, damaged);
 		const put = await route.PUT(putRequest(), params("TAVILY_API_KEY"));
 		assert.equal(put.status, 500);
-		assert.deepEqual(await put.json(), { error: "Authorization storage is unavailable. No changes were saved." });
+		assert.deepEqual(await put.json(), { error: "Authorization storage is unavailable. No changes were saved.", code: "auth_storage_unavailable" });
 		const del = await route.DELETE(deleteRequest(), params("DEEPGRAM_API_KEY"));
 		assert.equal(del.status, 500);
-		assert.deepEqual(await del.json(), { error: "Authorization storage is unavailable. No changes were saved." });
+		assert.deepEqual(await del.json(), { error: "Authorization storage is unavailable. No changes were saved.", code: "auth_storage_unavailable" });
 		assert.equal(fs.readFileSync(AUTH, "utf8"), damaged);
 		assert.equal(process.env.DEEPGRAM_API_KEY, value);
 		assert.equal(process.env.TAVILY_API_KEY, undefined);
@@ -338,7 +338,7 @@ describe("corrupt auth.json: saves and deletes fail, nothing changes", () => {
 		t.mock.method(fs, "renameSync", () => { throw Object.assign(new Error("fixture private path"), { code: "EIO" }); });
 		for (const response of [await route.PUT(putRequest(), params("TAVILY_API_KEY")), await route.DELETE(deleteRequest(), params("DEEPGRAM_API_KEY"))]) {
 			assert.equal(response.status, 500);
-			assert.deepEqual(await response.json(), { error: "Authorization storage is unavailable. No changes were saved." });
+			assert.deepEqual(await response.json(), { error: "Authorization storage is unavailable. No changes were saved.", code: "auth_storage_unavailable" });
 		}
 		t.mock.restoreAll();
 		assert.equal(fs.readFileSync(AUTH, "utf8"), before);

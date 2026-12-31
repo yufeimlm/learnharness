@@ -30,6 +30,8 @@ import {
 	ProviderKeyMissingError,
 	type EmissionStats,
 } from "@/src/core";
+import type { ApiErrorCode } from "@/lib/api-errors";
+import { errorResponse } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +45,10 @@ interface ImportResult {
 	/** The machine discriminator when ok:false is a config refusal — the
 	 * BYOK models refusal (owner, 2026-09-22) or the provider-key refusal
 	 * (2026-09-25); the client can open the setup/keys flow off it. */
-	code?: "models_not_configured" | (typeof PROVIDER_KEY_MISSING_CODE);
+	code?: ApiErrorCode;
+	params?: Record<string, string | number>;
+	/** Verbatim diagnostic for an unexpected item failure; never translated. */
+	detail?: string;
 	missing?: string[];
 	/** The key-refusal specifics (provider_key_missing only). */
 	provider?: string;
@@ -55,25 +60,25 @@ interface ImportResult {
 const MAX_PDF_PAGES = 1000;
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // "%PDF-"
 
-type NotesFile = { kind: "notes"; text: string; notice?: string } | { kind: "refused"; error: string };
+type NotesFile = { kind: "notes"; text: string; notice?: string } | { kind: "refused"; error: string; code: ApiErrorCode };
 
 /** A PDF becomes page-marked Markdown; any other accepted file is read as text. */
 async function readNotesFile(file: File): Promise<NotesFile> {
-	if (!IMPORT_EXTENSIONS.test(file.name)) return { kind: "refused", error: UNSUPPORTED_TYPE_MESSAGE };
+	if (!IMPORT_EXTENSIONS.test(file.name)) return { kind: "refused", error: UNSUPPORTED_TYPE_MESSAGE, code: "import_unsupported_type" };
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	if (!PDF_MAGIC.every((byte, i) => bytes[i] === byte)) {
-		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: "This file isn't plain text." };
+		if (bytes.subarray(0, 8192).includes(0)) return { kind: "refused", error: "This file isn't plain text.", code: "import_not_text" };
 		return { kind: "notes", text: new TextDecoder().decode(bytes) };
 	}
 	const pdf = await convertPdf(bytes, MAX_PDF_PAGES);
 	switch (pdf.kind) {
 		case "unreadable":
-			return { kind: "refused", error: "Could not open this PDF." };
+			return { kind: "refused", error: "Could not open this PDF.", code: "import_pdf_unreadable" };
 		case "too-long":
-			return { kind: "refused", error: "Too long. Max 1,000 pages." };
+			return { kind: "refused", error: "Too long. Max 1,000 pages.", code: "import_pdf_too_long" };
 		case "converted": {
 			const text = joinPages(pdf.pages);
-			if (!text) return { kind: "refused", error: "OCR not supported yet." };
+			if (!text) return { kind: "refused", error: "OCR not supported yet.", code: "import_pdf_scanned" };
 			const skipped = pdf.pages.filter((page) => page.kind === "image-only").length;
 			const omission = skipped > 0 ? ` Skipped ${skipped} image-only ${skipped === 1 ? "page" : "pages"}; OCR is not supported.` : "";
 			return { kind: "notes", text, notice: `Scanned pages may have errors.${omission}` };
@@ -87,27 +92,27 @@ export async function POST(request: Request) {
 		form = await readBoundedFormData(request, MAX_IMPORT_BODY_BYTES);
 	} catch (err) {
 		const oversized = err instanceof FormBodyLimitError;
-		return Response.json({ results: [] as ImportResult[], error: oversized
+		return errorResponse(oversized ? 413 : 400, oversized ? "import_too_large" : "import_unreadable_upload", oversized
 			? "Import request is too large. Select fewer files."
-			: "Could not read the upload. It may be incomplete; please select the files again." }, { status: oversized ? 413 : 400 });
+			: "Could not read the upload. It may be incomplete; please select the files again.", { extra: { results: [] as ImportResult[] } });
 	}
 	const files = form.getAll("files").filter((f): f is File => f instanceof File);
 	if (files.reduce((total, file) => total + file.size, 0) > MAX_IMPORT_BYTES) {
-		return Response.json({ results: [] as ImportResult[], error: "Too big. Max 25 MB." }, { status: 413 });
+		return errorResponse(413, "import_too_large", "Too big. Max 25 MB.", { extra: { results: [] as ImportResult[] } });
 	}
 	if (files.length === 0) {
-		return Response.json({ results: [] as ImportResult[], error: "no files" }, { status: 400 });
+		return errorResponse(400, "import_no_files", "no files", { extra: { results: [] as ImportResult[] } });
 	}
 
 	// PR198: folder-relative identity, matched to either browser filename form.
 	// Validate every path before conversions, metadata writes, or model calls.
 	const suppliedPaths = form.getAll("paths");
 	if (suppliedPaths.length > 0 && (suppliedPaths.length !== files.length || suppliedPaths.some((p) => typeof p !== "string"))) {
-		return Response.json({ results: [], error: "Invalid import paths" }, { status: 400 });
+		return errorResponse(400, "import_invalid_paths", "Invalid import paths", { extra: { results: [] as ImportResult[] } });
 	}
 	const paths = suppliedPaths.length > 0 ? suppliedPaths as string[] : files.map((f) => f.name);
 	if (files.some((file, i) => !validNotesPath(paths[i]!, file.name))) {
-		return Response.json({ results: [], error: "Import contains an unsafe or mismatched relative path" }, { status: 400 });
+		return errorResponse(400, "import_unsafe_path", "Import contains an unsafe or mismatched relative path", { extra: { results: [] as ImportResult[] } });
 	}
 	const results: ImportResult[] = [];
 	const queue = files.map((file, requestIndex) => ({ file, requestIndex, filePath: paths[requestIndex]! }));
@@ -119,7 +124,7 @@ export async function POST(request: Request) {
 			try {
 				const notes = await readNotesFile(file);
 				if (notes.kind === "refused") {
-					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error });
+					results.push({ filePath, requestIndex, outcome: "failed", ok: false, error: notes.error, code: notes.code });
 					continue;
 				}
 				const stats = await extraction.importNotes({ filePath, text: notes.text }, () => sourceDirectory.registerImport(filePath));
@@ -127,15 +132,23 @@ export async function POST(request: Request) {
 			} catch (err) {
 				if (err instanceof ModelsNotConfiguredError) {
 					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: err.envelope.error,
-						code: "models_not_configured", missing: err.envelope.missing });
+						code: "models_not_configured", missing: err.envelope.missing, params: { missing: err.envelope.missing.join(", ") } });
 				} else if (err instanceof ProviderKeyMissingError) {
 					results.push({ filePath, ok: false, requestIndex, outcome: "failed", error: err.envelope.error,
-						code: PROVIDER_KEY_MISSING_CODE, provider: err.envelope.provider, slots: err.envelope.slots });
+						code: PROVIDER_KEY_MISSING_CODE, provider: err.envelope.provider, slots: err.envelope.slots,
+						params: { provider: err.envelope.provider, slots: err.envelope.slots.join(", ") } });
 				} else {
+					const known = err instanceof NotesImportError;
+					const code: ApiErrorCode = known
+						? err.outcome === "partial" ? "import_partial"
+							: err.outcome === "aborted" ? "import_aborted"
+								: err.outcome === "busy" ? "import_busy" : "import_failed"
+						: "import_failed";
+					const message = err instanceof Error ? err.message : String(err);
 					results.push({ filePath, requestIndex, ok: false,
-						outcome: err instanceof NotesImportError ? err.outcome : "failed",
-						...(err instanceof NotesImportError ? { stats: err.partialStats } : {}),
-						error: err instanceof Error ? err.message : String(err) });
+						outcome: known ? err.outcome : "failed",
+						...(known ? { stats: err.partialStats } : {}),
+						error: message, code, ...(known ? {} : { detail: message }) });
 				}
 			} finally { emit("sources-changed", {}); }
 		}

@@ -5,7 +5,7 @@ import { activate } from "../src/main.ts";
 import { DEFAULT_SETTINGS } from "../src/contract.ts";
 
 function deferred<T>() { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; }
-function fixture() {
+function fixture(locale?: string) {
   const controller = new AbortController();
   const renderers = new Map<string, PluginCodeBlockRenderer>();
   const notifications = new Set<(event: PluginNotification) => void>(), reconnects = new Set<() => void>();
@@ -13,6 +13,7 @@ function fixture() {
   const calls: { operation: string; input: unknown; result: ReturnType<typeof deferred<unknown>> }[] = [];
   let cleanup!: () => void;
   const ctx = {
+    ...(locale ? { locale } : {}),
     signal: controller.signal, cleanup(fn: () => void) { cleanup = fn; },
     call(operation: string, input: unknown) { const result = deferred<unknown>(); calls.push({ operation, input, result }); return result.promise; },
     registerCodeBlock(value: PluginCodeBlockRenderer) { assert.ok(!renderers.has(value.language)); renderers.set(value.language, value); return () => { renderers.delete(value.language); }; },
@@ -65,4 +66,16 @@ test("a reconnect during an earlier snapshot gets its own fresh read; disable fe
   const late = fixture(); const pending = late.activate(); await flush(); late.controller.abort(); late.cleanup();
   late.calls[0]!.result.resolve({ ...DEFAULT_SETTINGS, revision: 1, chemicalStructures: true }); const dispose = await pending;
   assert.equal(late.renderers.size, 0); assert.equal(late.schema, undefined); dispose();
+});
+test("Chinese locale localizes settings rows and maps known save errors without changing family keys", async () => {
+  const host = fixture("zh-CN"); const activation = host.activate(); await flush();
+  host.calls[0]!.result.resolve(DEFAULT_SETTINGS); const dispose = await activation;
+  assert.deepEqual(host.schema!.rows.map(row => [row.key, row.label, row.value]), [
+    ["chemicalStructures", "化学结构", false], ["musicalNotation", "乐谱", false], ["technicalDiagrams", "技术图示", false],
+  ]);
+  const save = host.schema!.rows[0]!.onChange(true as never);
+  assert.deepEqual(host.calls[1]!.input, { family: "chemicalStructures", enabled: true });
+  host.calls[1]!.result.reject(new Error("Rich code blocks is disabled."));
+  await assert.rejects(Promise.resolve(save), /富代码块已停用。/);
+  dispose();
 });

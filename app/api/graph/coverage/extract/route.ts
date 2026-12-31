@@ -22,6 +22,7 @@ import {
 	deletionPendingResponse,
 	stores,
 } from "@/src/server";
+import { errorResponse } from "@/src/server";
 
 export const dynamic = "force-dynamic";
 
@@ -30,22 +31,22 @@ export async function POST(request: Request) {
 	try {
 		body = await request.json();
 	} catch {
-		return Response.json({ error: "Invalid JSON body" }, { status: 400 });
+		return errorResponse(400, "invalid_json", "Invalid JSON body");
 	}
 	if (!body || typeof body !== "object" || Array.isArray(body)) {
-		return Response.json({ error: "Body must be {chatId: string}" }, { status: 400 });
+		return errorResponse(400, "extraction_invalid_request", "Body must be {chatId: string}");
 	}
 	const chatId = (body as { chatId?: unknown }).chatId;
 	if (typeof chatId !== "string" || chatId === "") {
-		return Response.json({ error: "Body must be {chatId: string}" }, { status: 400 });
+		return errorResponse(400, "extraction_invalid_request", "Body must be {chatId: string}");
 	}
 	const record = getChat(chatId);
 	if (!record) {
-		return Response.json({ error: "Unknown chat" }, { status: 404 });
+		return errorResponse(404, "not_found", "Unknown chat");
 	}
 	if (chatDeletionReserved(chatId)) return deletionPendingResponse();
 	if (record.kind === "practice") {
-		return Response.json({ error: "Practice sessions do not extract into the knowledge graph." }, { status: 400 });
+		return errorResponse(400, "extraction_not_supported", "Practice sessions do not extract into the knowledge graph.");
 	}
 	try {
 		let canUseGraphRecord: ((chat: typeof record | null) => boolean) | undefined;
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
 					case "nothing": case "below-threshold":
 						return Response.json({ started: false }, { status: 200 });
 					case "missing":
-						return Response.json({ error: "Unknown chat" }, { status: 404 });
+						return errorResponse(404, "not_found", "Unknown chat");
 					case "unavailable":
 						return Response.json({ error: "This session's saved record is unavailable for extraction", code: "record-kind-unavailable", recordKindId: target.recordKindId }, { status: 409 });
 					case "extraction-off":
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
 					case "deletion_pending":
 						return deletionPendingResponse();
 					case "busy":
-						return Response.json({ error: "An extraction run is already in flight for this session" }, { status: 409 });
+						return errorResponse(409, "extraction_running", "An extraction run is already in flight for this session");
 					case "failed":
 						return Response.json({ error: admission.error, code: "extraction-failed" }, { status: 503 });
 				}
@@ -93,10 +94,10 @@ export async function POST(request: Request) {
 		const started = await extraction.startExtraction(chatId, canUseGraphRecord, sessionSignal);
 		if (started.status === "deletion_pending") return deletionPendingResponse();
 		if (started.status === "already_running") {
-			return Response.json({ error: "An extraction run is already in flight for this session" }, { status: 409 });
+			return errorResponse(409, "extraction_running", "An extraction run is already in flight for this session");
 		}
 		if (started.status === "not_found") {
-			return Response.json({ error: "Unknown chat" }, { status: 404 });
+			return errorResponse(404, "not_found", "Unknown chat");
 		}
 		if (started.status === "nothing_uncovered" || started.status === "cancelled") {
 			return Response.json({ started: false }, { status: 200 });
@@ -109,15 +110,22 @@ export async function POST(request: Request) {
 		return Response.json({ started: true }, { status: 202 });
 	} catch (err: unknown) {
 		if (err instanceof ModelsNotConfiguredError) {
-			return Response.json(err.envelope, { status: 503 });
+			const { error, code: _code, ...legacy } = err.envelope;
+			return errorResponse(503, "models_not_configured", error, { extra: legacy });
 		}
 		if (err instanceof ProviderKeyMissingError) {
-			return Response.json(err.envelope, { status: 503 });
+			const { error, code: _code, provider, slots, ...legacy } = err.envelope;
+			return errorResponse(503, "provider_key_missing", error, {
+				params: { provider, slots: slots.join(", ") },
+				extra: { ...legacy, provider, slots },
+			});
 		}
 		if (err instanceof ExtractionStageUnavailableError) {
-			return Response.json({ error: err.message, code: "model_unavailable" }, { status: 503 });
+			return errorResponse(503, "model_unavailable", err.message, {
+				params: err.provider ? { provider: err.provider } : undefined,
+			});
 		}
 		console.error(`[chat ${chatId}] manual extraction failed to start:`, err);
-		return Response.json({ error: formatExtractionError(err) }, { status: 503 });
+		return errorResponse(503, "extraction_start_failed", formatExtractionError(err));
 	}
 }

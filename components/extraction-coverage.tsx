@@ -9,6 +9,9 @@ import { formatTokens } from "@/components/usage-format";
 import { Hint } from "@/components/ui/hint";
 import { timeAgo } from "@/components/sidebar";
 import { resolveSettings } from "@/src/core";
+import { createTranslator, DEFAULT_APP_LOCALE, type AppLocale, type Translate } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
+import { formatApiError } from "@/lib/api-errors";
 
 /**
  * The extraction-coverage surfaces (extraction-UX redesign, owner-locked
@@ -106,33 +109,42 @@ export type RequestExtractResult =
  *  200 nothing uncovered → { ok: true, started: false, running: false }
  *  409 already running (benign) → { ok: true, started: false, running: true }
  *  4xx/5xx/network → { ok: false, error } */
-export async function requestExtract(chatId: string): Promise<RequestExtractResult> {
+export async function requestExtract(chatId: string, t: Translate = createTranslator(DEFAULT_APP_LOCALE), locale: AppLocale = "en"): Promise<RequestExtractResult> {
 	try {
 		const res = await fetch("/api/graph/coverage/extract", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ chatId }),
 		});
-		if (res.status === 409) {
-			return { ok: true, started: false, running: true };
-		}
-		let body: { started?: unknown; error?: unknown } | null = null;
+		let body: { started?: unknown; error?: unknown; code?: unknown; params?: unknown; detail?: unknown } | null = null;
 		try {
-			body = (await res.json()) as { started?: unknown; error?: unknown };
+			body = (await res.json()) as { started?: unknown; error?: unknown; code?: unknown; params?: unknown; detail?: unknown };
 		} catch {
 			body = null;
+		}
+		// 409 is the benign "already running" race. Keep accepting an uncoded
+		// 409 from an older server; coded conflicts (record unavailable,
+		// extraction disabled) carry a real explanation and must be shown.
+		if (res.status === 409 && (body?.code === undefined || body.code === "extraction_running")) {
+			return { ok: true, started: false, running: true };
 		}
 		if (res.ok) {
 			const started = body?.started === true || res.status === 202;
 			return { ok: true, started, running: started };
 		}
-		const message =
-			typeof body?.error === "string" && body.error.trim().length > 0
-				? body.error
-				: "Could not start extraction.";
-		return { ok: false, error: message };
+		return {
+			ok: false,
+			error: formatApiError({
+				locale,
+				t,
+				body,
+				status: res.status,
+				fallbackKey: "errors.fallback.extractionStart",
+				legacyFallbackKey: "learningData.extraction.requestFailed",
+			}),
+		};
 	} catch {
-		return { ok: false, error: "Could not reach the server to start extraction." };
+		return { ok: false, error: t("learningData.extraction.requestUnreachable") };
 	}
 }
 
@@ -186,6 +198,7 @@ export function CoverageMenuBlock({ chatId }: { chatId: string }) {
 }
 
 function SessionCoverageMenu({ chatId }: { chatId: string }) {
+	const { t, locale } = useI18n();
 	const { feed, refresh: refreshActivity } = useActivity();
 	const [coverage, setCoverage] = useState<SessionCoverage | null>(null);
 	const lastCoverageRef = useRef<SessionCoverage | null>(null);
@@ -247,7 +260,7 @@ function SessionCoverageMenu({ chatId }: { chatId: string }) {
 		setStatusReadFailed(false);
 		setExtracting(true);
 		try {
-			const result = await requestExtract(chatId);
+			const result = await requestExtract(chatId, t, locale);
 			if (result.ok && result.running) refreshActivity();
 			if (!mountedRef.current) return;
 			// Reconcile against authoritative coverage, including fast failures.
@@ -265,7 +278,7 @@ function SessionCoverageMenu({ chatId }: { chatId: string }) {
 		<CoverageMenuBody
 			coverage={coverage}
 			extracting={extracting}
-			error={actionError ?? (statusReadFailed ? "Could not refresh extraction status." : null)}
+			error={actionError ?? (statusReadFailed ? t("learningData.extraction.refreshFailed") : null)}
 			onExtract={() => void onExtract()}
 		/>
 	);
@@ -286,6 +299,7 @@ export function CoverageMenuBody({
 	error?: string | null;
 	onExtract: () => void;
 }) {
+	const { t } = useI18n();
 	const busy = coverage.running || extracting;
 	const complete = coverage.uncoveredTokens === 0 && coverage.uncoveredCount === 0;
 	const visibleError = !busy ? (error ?? coverage.lastError ?? null) : null;
@@ -294,17 +308,17 @@ export function CoverageMenuBody({
 			{busy ? (
 				<span className="flex items-center gap-1.5 text-muted-foreground" data-testid="ctx-coverage-running">
 					<span className="size-1.5 animate-pulse rounded-full bg-foreground/70" aria-hidden />
-					extracting…
+					{t("learningData.extraction.extracting")}
 				</span>
 			) : complete ? (
-				<span className="text-muted-foreground">fully extracted</span>
+				<span className="text-muted-foreground">{t("learningData.extraction.fullyExtracted")}</span>
 			) : (
 				<span className="flex flex-col">
 					<span className="tabular-nums text-foreground">
-						{formatTokens(coverage.uncoveredTokens)} tok uncovered
+						{t("learningData.extraction.uncoveredTokens", { tokens: formatTokens(coverage.uncoveredTokens) })}
 					</span>
 					<span className="tabular-nums text-muted-foreground">
-						{coverage.uncoveredCount} message{coverage.uncoveredCount === 1 ? "" : "s"} unextracted
+						{t(coverage.uncoveredCount === 1 ? "learningData.extraction.unextracted.one" : "learningData.extraction.unextracted.other", { count: coverage.uncoveredCount })}
 					</span>
 				</span>
 			)}
@@ -323,7 +337,7 @@ export function CoverageMenuBody({
 				disabled={busy || complete}
 				className="flex items-center justify-center rounded-lg border px-2 py-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
 			>
-				{busy ? "Running" : "Extract"}
+				{busy ? t("learningData.extraction.running") : t("learningData.extraction.extract")}
 			</button>
 		</div>
 	);
@@ -355,6 +369,7 @@ export function CoverageRing({ chatId, refreshKey = 0 }: { chatId: string; refre
 }
 
 function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKey: number }) {
+	const { t } = useI18n();
 	const [graph, setGraph] = useState<GraphRead | null>(null);
 	const [coverage, setCoverage] = useState<SessionCoverage | null>(null);
 	const [open, setOpen] = useState(false);
@@ -410,7 +425,7 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 	if (basis.status === "unavailable") {
 		return (
 			<div className="lh-no-drag relative shrink-0">
-				<Hint label="Extraction is paused: this session's record plugin is disabled or not installed" side="bottom">
+				<Hint label={t("learningData.extraction.pausedHint")} side="bottom">
 					<span data-testid="coverage-ring-unavailable" className="relative flex size-5 items-center justify-center opacity-40">
 						<CoverageRingGlyph fill={0} running={false} />
 					</span>
@@ -424,14 +439,14 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 		<div ref={rootRef} className="lh-no-drag relative shrink-0">
 			<Hint
 				// Trimmed (owner, subtlety round 2026-09-25).
-				label="How much of this session isn't mapped yet"
+				label={t("learningData.extraction.ringHint")}
 				side="bottom"
 			>
 				<button
 					ref={anchorRef}
 					type="button"
 					data-testid="coverage-ring"
-					aria-label="How much of this session isn't mapped yet"
+					aria-label={t("learningData.extraction.ringHint")}
 					onClick={() => setOpen((o) => !o)}
 					aria-expanded={open}
 					className="relative flex size-5 cursor-pointer items-center justify-center transition-opacity hover:opacity-80"
@@ -442,7 +457,7 @@ function SessionCoverageRing({ chatId, refreshKey }: { chatId: string; refreshKe
 				</button>
 			</Hint>
 			{open && (
-				<AnchoredPopover anchorRef={anchorRef} insideRef={rootRef} title="Extraction coverage" role="region"
+				<AnchoredPopover anchorRef={anchorRef} insideRef={rootRef} title={t("learningData.extraction.coverageTitle")} role="region"
 					followAnchor focus="none" gap={6} testid="coverage-ring-popover" onClose={() => { setOpen(false); return "closed"; }}
 					className="w-64 rounded-xl border bg-card p-3 text-xs shadow-xl">
 					<CoverageRingDetail coverage={coverage} chunkTokens={basis.chunkTokens} />
@@ -483,46 +498,47 @@ export function CoverageRingGlyph({ fill, running }: { fill: number; running: bo
  *  covered/uncovered tokens, message coverage, the threshold, the last
  *  fold's age. */
 export function CoverageRingDetail({ coverage, chunkTokens }: { coverage: SessionCoverage; chunkTokens: number }) {
+	const { t } = useI18n();
 	return (
 		<>
 			<div className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-				Extraction coverage
+				{t("learningData.extraction.coverageTitle")}
 			</div>
 			<div className="flex flex-col gap-1 text-muted-foreground">
 				<div className="flex justify-between gap-2">
-					<span>Uncovered</span>
+					<span>{t("learningData.extraction.uncovered")}</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(coverage.uncoveredTokens)} tokens
+						{t("learningData.extraction.tokens", { tokens: formatTokens(coverage.uncoveredTokens) })}
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Covered</span>
+					<span>{t("learningData.extraction.covered")}</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(coverage.coveredTokens)} tokens
+						{t("learningData.extraction.tokens", { tokens: formatTokens(coverage.coveredTokens) })}
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Messages</span>
+					<span>{t("learningData.extraction.messages")}</span>
 					<span className="tabular-nums text-card-foreground">
 						{coverage.coveredCount} / {coverage.totalMessages}
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Chunk threshold</span>
+					<span>{t("learningData.extraction.chunkThreshold")}</span>
 					<span className="tabular-nums text-card-foreground">
-						{formatTokens(chunkTokens)} tokens
+						{t("learningData.extraction.tokens", { tokens: formatTokens(chunkTokens) })}
 					</span>
 				</div>
 				<div className="flex justify-between gap-2">
-					<span>Last extraction</span>
+					<span>{t("learningData.extraction.lastExtraction")}</span>
 					<span className="tabular-nums text-card-foreground">
-						{coverage.lastFoldedAt ? timeAgo(coverage.lastFoldedAt) : "—"}
+						{coverage.lastFoldedAt ? timeAgo(coverage.lastFoldedAt, undefined, t) : "—"}
 					</span>
 				</div>
 				{coverage.running && (
 					<div className="flex justify-between gap-2" data-testid="coverage-ring-running">
-						<span>Status</span>
-						<span className="text-card-foreground">extracting…</span>
+						<span>{t("learningData.extraction.status")}</span>
+						<span className="text-card-foreground">{t("learningData.extraction.extracting")}</span>
 					</div>
 				)}
 				{!coverage.running && coverage.lastError && (

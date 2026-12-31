@@ -16,7 +16,6 @@ import { useInteractionLayers, useOptionalInteractionLayers } from "./interactio
 import { isInteractionScopeEligible } from "./plugin-input-focus";
 import { SidebarToggle, SidebarToggleSpacer } from "@/components/sidebar";
 import { StatsBar } from "@/components/stats-bar";
-import { OPENING_PROMPT_FAILURE } from "@/components/opening-prompt";
 import { Composer } from "@/components/composer";
 import { SessionStarter } from "@/components/start-session";
 import type { CaptureClipboardSubmission } from "./plugin-submission-adapters";
@@ -25,6 +24,7 @@ import { MenuShell } from "@/components/menu-shell";
 import { PluginMountPoint, usePlugins } from "@/components/plugins";
 import { SessionKindIcon } from "@/components/session-kind-icon";
 import { GRAPH_RECORD_ID, kindCatalog, kindsForRecord, type HomeRecord } from "@/components/session-kind-catalog";
+import { useI18n } from "@/lib/i18n/provider";
 
 /** Home's shown record, persisted client-side (stage C, owner C2). */
 const HOME_RECORD_KEY = "lh:home-record";
@@ -51,6 +51,7 @@ function RecordSwitcherLabel({ label }: { label: string }) {
  * record view exists besides the graph — never a one-entry dropdown.
  */
 function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRecord[]; current: HomeRecord; onPick: (id: string) => void }) {
+	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
 	const interactions = useInteractionLayers();
@@ -72,7 +73,7 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 			data-testid="home-record-switcher"
 			aria-controls={open ? "home-record-options" : undefined}
 			aria-expanded={open}
-			aria-label={`Shown record: ${current.label}`}
+			aria-label={t("home.record.switcherLabel", { label: current.label })}
 			onClick={() => setOpen((value) => !value)}
 			className={`${RECORD_TRIGGER} lh-no-drag bg-background/80 text-muted-foreground transition-colors hover:text-foreground`}
 		>
@@ -86,7 +87,7 @@ function RecordSwitcher({ records, current, onPick }: { records: readonly HomeRe
 			onClose={(reason) => { setOpen(false); if (reason === "escape") triggerRef.current?.focus(); return "closed"; }}
 			menuClass="flex w-56 flex-col gap-0.5 rounded-xl border bg-card p-2 text-xs shadow-xl"
 		>
-			<div id="home-record-options" role="group" aria-label="Shown record" className="contents">
+			<div id="home-record-options" role="group" aria-label={t("home.record.groupLabel")} className="contents">
 			{records.map((record) => (
 				<button
 					key={record.id}
@@ -122,6 +123,7 @@ export function Home({
 	 * changing the setting applies on the next visit home. */
 	rendering?: boolean;
 }) {
+	const { t } = useI18n();
 	const controller = useOptionalInteractionLayers();
 	const router = useRouter();
 	const pathname = usePathname();
@@ -192,7 +194,7 @@ export function Home({
 	 * that disappears falls back to the graph (kept in storage for when its
 	 * plugin returns). The mode switch lists the kinds writing into it. */
 	const { snapshot } = usePlugins();
-	const kindsCatalog = useMemo(() => kindCatalog(snapshot), [snapshot]);
+	const kindsCatalog = useMemo(() => kindCatalog(snapshot, t), [snapshot, t]);
 	// The saved Home choice is browser-local. Defer only the record body and
 	// composer on a hard load; a client-only navigation reads it immediately.
 	const [readInitialRecord] = useState(() => {
@@ -215,7 +217,7 @@ export function Home({
 	const ownerLoading = !!listed && snapshot.plugins.some((plugin) => plugin.info.id === listed.pluginId && plugin.phase === "loading");
 	const recordPending = storedRecord === undefined || (!selected && (!kindsCatalog.ready || ownerLoading));
 	const onGraph = record.id === GRAPH_RECORD_ID;
-	const kinds = useMemo(() => kindsForRecord(kindsCatalog, record.id), [kindsCatalog, record.id]);
+	const kinds = useMemo(() => kindsForRecord(kindsCatalog, record.id, t), [kindsCatalog, record.id, t]);
 	const mode: ChatKind = kinds.some((kind) => kind.id === chosenMode) ? chosenMode : kinds[0]?.id ?? "teach";
 	const shape = kinds.find((kind) => kind.id === mode)?.shape;
 	const practiceShaped = shape === "practice";
@@ -239,9 +241,9 @@ export function Home({
 	};
 	const begin = async (captureImages?: CaptureClipboardSubmission) => {
 		if (startingRef.current || recordPending || kinds.length === 0) return;
-		const t = topicRef.current.trim();
+		const topicText = topicRef.current.trim();
 		const files = captureImages?.().files ?? [];
-		if (!t && !files.length) return;
+		if (!topicText && !files.length) return;
 		// Unconfigured: the send INTERCEPTS into the setup flow (the draft
 		// stays in the textarea; the learner sends it after Save).
 		if (!configured) {
@@ -277,10 +279,10 @@ export function Home({
 			// Picks are graph-only (stage C, C2): a plugin record's
 			// sessions start from the learner's words alone.
 			const target = await starterRef.current.start({
-				title: t,
+				title: topicText,
 				...(mode !== "teach" ? { kind: mode } : {}),
 				...(onGraph && practiceProps.length > 0 ? { graphContext: { propositions: practiceProps } } : {}),
-			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal);
+			}, fetch, JSON.stringify(catalog?.slots.strong), files, start.signal, t);
 			start.signal.throwIfAborted();
 			router.push(target);
 		} catch {
@@ -374,12 +376,12 @@ export function Home({
 									onClick={() => setSetupOpen(true)}
 									className="rounded-sm border border-border bg-card px-3 py-1.5 font-ui text-xs text-foreground transition-colors hover:border-muted-foreground/50 hover:bg-accent cursor-pointer"
 								>
-									Set up your models
+									{t("home.cta.setupModels")}
 								</button>
 							)
 						)}
 					/>
-					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{OPENING_PROMPT_FAILURE}</p>}
+					{startError && <p role="alert" className="mb-2 text-sm text-destructive">{t("home.openingPrompt.failure")}</p>}
 					<div data-attachment-composer="" className="rounded-2xl border bg-card shadow-lg">
 						<Composer
 							inputRef={topicInputRef}
@@ -393,9 +395,9 @@ export function Home({
 							busy={false}
 							starting={busy}
 							canSend={!!topic.trim() || dictation.active}
-							sendLabel="Start session"
+							sendLabel={t("home.composer.startSession")}
 							onEscape={dictation.active ? dictation.cancel : undefined}
-							placeholder={shape === "free" ? "Ask anything…" : practiceShaped ? "What do you want to practice?" : "What do you want to learn?"}
+							placeholder={shape === "free" ? t("home.composer.askAnything") : practiceShaped ? t("home.composer.whatPractice") : t("home.composer.whatLearn")}
 							autoFocus
 						/>
 					</div>

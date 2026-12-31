@@ -5,6 +5,7 @@
  */
 
 export * from "./chat-handler.ts";
+export * from "./api-errors.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
 export { projectChatClientMessages, projectNativePoseMessages } from "./antigravity-pose.ts";
@@ -32,6 +33,7 @@ export {
 export { promptOverrides } from "../store/prompt-overrides.ts";
 export { themeStore } from "../store/themes.ts";
 export { readThemeBoot, type ThemeBoot } from "./theme-boot.ts";
+export { readLocaleBoot } from "./i18n-boot.ts";
 export { isValidSegmentPath } from "../core/prompt-segments.ts";
 // The canonical segment discovery/resolution lives in the agent layer
 // (composition is an agent concern); the barrel re-exports it for the

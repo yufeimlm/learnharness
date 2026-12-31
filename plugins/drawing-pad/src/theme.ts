@@ -2,6 +2,7 @@ import type { PluginFrontendContext } from "learnharness-plugin-api";
 import { captureBackground } from "./capture.ts";
 import { mountReference } from "./reference.ts";
 import type { Draft } from "./state.ts";
+import { normalizeLocale } from "./i18n.ts";
 
 // Read the selected app palette, not the operating system's color preference.
 const colors = ["--background", "--foreground", "--muted-foreground", "--border", "--lh-ink-strong", "--lh-ink-italic",
@@ -16,6 +17,7 @@ export function appPalette(): { key: string; mode: "dark" | "light" } {
 /** Repaint only the saved original reference, never the current session input.
  * Offscreen mounts are temporary; the sheet's dimensions and camera stay fixed. */
 export async function recolorReference(draft: Draft, ctx: PluginFrontendContext, signal: AbortSignal): Promise<Pick<Draft, "background" | "backgroundColor">> {
+  const locale = normalizeLocale((ctx as PluginFrontendContext & { readonly locale?: unknown }).locale);
   const root = document.createElement("div"); root.className = "drawing-pad-root";
   root.style.cssText = "position:fixed;inset:auto;left:-100000px;top:0;pointer-events:none";
   // The original was laid out inside the session page, whose reading rules
@@ -27,9 +29,9 @@ export async function recolorReference(draft: Draft, ctx: PluginFrontendContext,
     if (!draft.reference) return { background: "", backgroundColor };
     const reference = document.createElement("div"); reference.className = "drawing-pad-reference";
     reference.style.width = `${draft.wrap ?? draft.width}px`; root.append(reference);
-    mounted = mountReference(reference, ctx, draft.reference, signal);
+    mounted = mountReference(reference, ctx, draft.reference, signal, locale);
     const captured = await captureBackground(reference, mounted.slots, draft.width, draft.height, backgroundColor, signal,
-      { width: draft.width, height: draft.height, pixelRatio: draft.pixelRatio });
+      { width: draft.width, height: draft.height, pixelRatio: draft.pixelRatio }, locale);
     return { background: captured.background, backgroundColor: captured.backgroundColor };
   } finally { mounted?.dispose(); root.remove(); }
 }

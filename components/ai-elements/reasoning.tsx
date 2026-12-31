@@ -8,6 +8,7 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { useI18n } from "@/lib/i18n/provider";
 import { TranscriptChevron, TranscriptWorkingLabel, transcriptDisclosureTriggerClass } from "@/components/transcript-entry";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -101,6 +102,7 @@ export const ReasoningTrigger = memo(
     ...props
   }: ReasoningTriggerProps) => {
     const { isStreaming } = useReasoning();
+    const { t } = useI18n();
 
     return (
       <CollapsibleTrigger
@@ -122,7 +124,7 @@ export const ReasoningTrigger = memo(
           <>
             {/* A finished row has just text and a chevron, pairing with
                 the learner's "Your thinking" heading. */}
-            {isStreaming ? <TranscriptWorkingLabel label="Thinking" text="Thinking..." /> : <span>AGENT’S THINKING</span>}
+            {isStreaming ? <TranscriptWorkingLabel label={t("content.reasoning.thinkingLabel")} text={t("content.reasoning.thinking")} /> : <span>{t("content.reasoning.agentThinking")}</span>}
             <TranscriptChevron />
           </>
         )}

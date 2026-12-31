@@ -5,6 +5,8 @@ import { BrailleSpinner } from "@/components/braille-spinner";
 import { Shimmer } from "@/components/ai-elements/shimmer";
 import { toolActivityLabel } from "@/src/core";
 import type { ArtifactPartProps } from "@/src/core";
+import type { MessageKey } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n/provider";
 
 /**
  * The LIVE tool-input card (owner, streaming round 2026-10-01): what a
@@ -27,9 +29,28 @@ interface StreamingToolPart {
 	input?: unknown;
 }
 
+const ACTIVITY_KEYS: Record<string, MessageKey> = {
+	"Reading a file…": "content.liveTool.activity.read",
+	"Listing a directory…": "content.liveTool.activity.ls",
+	"Finding files…": "content.liveTool.activity.find",
+	"Searching file contents…": "content.liveTool.activity.grep",
+	"Dispatching research…": "content.liveTool.activity.research",
+	"Building a demo…": "content.liveTool.activity.demo",
+	"Making a visual…": "content.liveTool.activity.visual",
+	"Reading a PDF…": "content.liveTool.activity.pdf",
+	"Drawing up the plan…": "content.liveTool.activity.planInit",
+	"Concluding the assessment…": "content.liveTool.activity.probeDone",
+	"Writing a question…": "content.liveTool.activity.question",
+	"Working…": "content.liveTool.activity.generic",
+};
+
 export function LiveToolCard({ part }: ArtifactPartProps) {
+	const { t } = useI18n();
 	const p = part as StreamingToolPart;
 	const tool = p.type.replace(/^tool-/, "");
+	const activity = toolActivityLabel(tool);
+	const activityKey = ACTIVITY_KEYS[activity];
+	const localizedActivity = activityKey ? t(activityKey) : activity;
 	const inp = (p.input ?? {}) as Record<string, unknown>;
 	// The headline argument (ToolCallCard's rule, shown as given): path for
 	// read/ls, pattern for find/grep, session for list_propositions.
@@ -47,15 +68,15 @@ export function LiveToolCard({ part }: ArtifactPartProps) {
 			className="group w-full max-w-2xl select-none"
 		>
 			<TranscriptSummary>
-				<BrailleSpinner label={`${toolActivityLabel(tool)} — live`} />
+				<BrailleSpinner label={t("content.liveTool.liveLabel", { activity: localizedActivity })} />
 				<Shimmer duration={1} className="text-xs">
-					{toolActivityLabel(tool)}
+					{localizedActivity}
 				</Shimmer>
 				{arg && <span className="truncate">{arg}</span>}
 				<TranscriptChevron />
 			</TranscriptSummary>
 			<div className="mt-2 rounded-xl border bg-card p-3 text-xs">
-				<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">Input (streaming)</div>
+				<div className="mb-1 font-medium uppercase tracking-wide text-muted-foreground">{t("content.liveTool.inputStreaming")}</div>
 				<pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed">
 					{hasInput ? JSON.stringify(p.input, null, 2) : "…"}
 				</pre>

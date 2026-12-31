@@ -37,11 +37,13 @@ import { isSearchEngineId, SEARCH_ENGINES } from "../core/search.ts";
 import { isDictationLanguage, isDictationEngineId, isGroqDictationModel } from "../core/dictation.ts";
 import { normalizeBaseUrl, sanitizeDictationSettings } from "../core/settings.ts";
 import { parseFileAccessSettings } from "../core/file-access.ts";
+import { isAppLocale } from "../../lib/i18n/index.ts";
+import type { ApiErrorCode, ApiErrorParams } from "../../lib/api-errors.ts";
 
 /** Parsed-or-rejected — `ok: false` carries the 400's error message. */
 export type SettingsBodyResult<T> =
 	| { ok: true; settings: T }
-	| { ok: false; error: string };
+	| { ok: false; error: string; code?: ApiErrorCode; params?: ApiErrorParams };
 
 export function parseSettingsBody(body: unknown): SettingsBodyResult<ChatSettings> {
 	if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -59,13 +61,13 @@ export function parseSettingsBody(body: unknown): SettingsBodyResult<ChatSetting
 			typeof raw.model.provider !== "string" ||
 			typeof raw.model.id !== "string"
 		) {
-			return { ok: false, error: "model must be {provider, id}" };
+			return { ok: false, error: "model must be {provider, id}", code: "settings_invalid_field", params: { field: "model" } };
 		}
 		settings.model = { provider: raw.model.provider, id: raw.model.id };
 	}
 	if (raw.thinkingLevel !== undefined) {
 		if (typeof raw.thinkingLevel !== "string") {
-			return { ok: false, error: "thinkingLevel must be a string" };
+			return { ok: false, error: "thinkingLevel must be a string", code: "settings_invalid_field", params: { field: "thinkingLevel" } };
 		}
 		settings.thinkingLevel = raw.thinkingLevel as ThinkingLevel;
 	}
@@ -87,16 +89,22 @@ function asRecord(body: unknown): Record<string, unknown> | null {
 	return body as Record<string, unknown>;
 }
 
-/** general: { autoUpdate?: boolean } */
+/** general: { autoUpdate?: boolean, uiLanguage?: "en" | "zh-CN" } */
 export function parseGeneralSettingsBody(body: unknown): SettingsBodyResult<GeneralSettings> {
 	const raw = asRecord(body);
 	if (!raw) return { ok: false, error: "Invalid JSON body" };
 	const settings: GeneralSettings = {};
 	if (raw.autoUpdate !== undefined) {
 		if (typeof raw.autoUpdate !== "boolean") {
-			return { ok: false, error: "autoUpdate must be a boolean" };
+			return { ok: false, error: "autoUpdate must be a boolean", code: "settings_invalid_field", params: { field: "autoUpdate" } };
 		}
 		settings.autoUpdate = raw.autoUpdate;
+	}
+	if (raw.uiLanguage !== undefined) {
+		if (!isAppLocale(raw.uiLanguage)) {
+			return { ok: false, error: "uiLanguage must be \"en\" or \"zh-CN\"", code: "settings_invalid_field", params: { field: "uiLanguage" } };
+		}
+		settings.uiLanguage = raw.uiLanguage;
 	}
 	return { ok: true, settings };
 }
@@ -166,7 +174,7 @@ export function parseAgentSettingsBody(body: unknown): SettingsBodyResult<AgentS
 	const settings: AgentSettings = {};
 	if (raw.workerRequestConcurrency !== undefined) {
 		if (typeof raw.workerRequestConcurrency !== "number" || !Number.isSafeInteger(raw.workerRequestConcurrency) || raw.workerRequestConcurrency <= 0) {
-			return { ok: false, error: "workerRequestConcurrency must be a positive, safely representable whole number" };
+			return { ok: false, error: "workerRequestConcurrency must be a positive, safely representable whole number", code: "settings_invalid_field", params: { field: "workerRequestConcurrency" } };
 		}
 		settings.workerRequestConcurrency = raw.workerRequestConcurrency;
 	}
@@ -423,9 +431,9 @@ export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<Model
 	const settings: ModelsSettings = {};
 	for (const key of Object.keys(raw)) {
 		const known = MODEL_SLOTS as readonly string[];
-		if (!known.includes(key)) {
-			return { ok: false, error: `unknown slot "${key}" (supported: ${known.join(", ")})` };
-		}
+			if (!known.includes(key)) {
+				return { ok: false, error: `unknown slot "${key}" (supported: ${known.join(", ")})`, code: "settings_invalid_field", params: { field: `slot:${key}` } };
+			}
 		const parsed = parseRoleOverride(raw[key], key);
 		if (!parsed.ok) return { ok: false, error: parsed.error };
 		// BYOK (owner, 2026-09-22): a slot IS a model choice — no factory
@@ -439,7 +447,7 @@ export function parseModelsSettingsBody(body: unknown): SettingsBodyResult<Model
 		const retention = (raw[key] as Record<string, unknown>).cacheRetention;
 		if (retention !== undefined) {
 			if (!CACHE_RETENTIONS.some((value) => value === retention)) {
-				return { ok: false, error: `${key}.cacheRetention must be none, short, or long` };
+				return { ok: false, error: `${key}.cacheRetention must be none, short, or long`, code: "settings_invalid_field", params: { field: `${key}.cacheRetention` } };
 			}
 			slot.cacheRetention = retention as ModelSlot["cacheRetention"];
 		}

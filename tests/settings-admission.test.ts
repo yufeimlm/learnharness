@@ -78,7 +78,9 @@ test("durable agent PUT refreshes live admission; increases drain, decreases wai
 		return originalRename(from, to);
 	};
 	try {
-		await assert.rejects(put({ ...initial.agent, workerRequestConcurrency: 3 }), /fixture settings write failure/);
+		const failed = await put({ ...initial.agent, workerRequestConcurrency: 3 });
+		assert.equal(failed.status, 500);
+		assert.equal(((await failed.json()) as { code?: string }).code, "settings_save_failed");
 		assert.equal(limitReads, readsBeforeFailure, "failed durable write never refreshes the policy");
 		assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, "utf-8")), initial);
 		assert.equal(sources.length, 1);
