@@ -1,0 +1,13 @@
+<resources>
+    <!-- Target 35 normally draws edge-to-edge and lets the WebView's fixed
+         composer footer slide under the navigation bar. Reserve the system
+         bars so the existing desktop-height app stays fully reachable. -->
+    <style name="Theme.LearnHarness" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/white</item>
+        <item name="android:statusBarColor">@android:color/white</item>
+        <item name="android:navigationBarColor">@android:color/white</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#2f6feb</item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>
+    </style>
+</resources>
