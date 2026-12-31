@@ -33,7 +33,7 @@ import {
 	type ReactNode,
 	type RefObject,
 } from "react";
-import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
+import { BotIcon, KeyIcon, KeyboardIcon, PaletteIcon, PlugIcon, PuzzleIcon, SettingsIcon, SmartphoneIcon, WaypointsIcon, type LucideIcon } from "lucide-react";
 import { HostDialog } from "@/components/host-dialog";
 import { PluginIdentityIcon } from "@/components/plugin-icon";
 import { useInteractionLayers, type CloseOutcome } from "@/components/interaction-layers";
@@ -63,6 +63,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { formatApiError } from "@/lib/api-errors";
 import { KeyboardSection } from "./keyboard-section.tsx";
 import { PluginsSection } from "./plugins-section.tsx";
+import { LanSection } from "./lan-section.tsx";
 import { PluginSettingsPage } from "./plugin-settings-page.tsx";
 import { usePlugins } from "@/components/plugins";
 import { ChatGPTUIProvider } from "./chatgpt-connection.tsx";
@@ -77,6 +78,7 @@ const SECTIONS = [
 	{ id: "appearance", labelKey: "settings.nav.appearance", icon: PaletteIcon },
 	{ id: "graph", labelKey: "settings.nav.graph", icon: WaypointsIcon },
 	{ id: "keyboard", labelKey: "settings.nav.keyboard", icon: KeyboardIcon },
+	{ id: "lan", labelKey: "settings.nav.lan", icon: SmartphoneIcon },
 	{ id: "general", labelKey: "settings.nav.general", icon: SettingsIcon },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]["id"] | "plugins" | "core-plugins" | `plugin:${string}`;
@@ -479,7 +481,7 @@ export function SettingsDialogBody({
 					</Hint>
 			</header>
 
-			<div className="flex min-h-0 flex-1">
+			<div className="flex min-h-0 flex-1" data-testid="settings-body">
 				{/* Left nav — mono labels and theme-inherited decorative icons,
 					    active = bg-accent. */}
 				<nav
@@ -625,6 +627,14 @@ export function SettingsDialogBody({
 									testid="section-keyboard"
 								>
 									<KeyboardSection />
+								</SettingsSection>
+							)}
+							{active === "lan" && (
+								<SettingsSection
+									title={t("settings.nav.lan")}
+									testid="section-lan"
+								>
+									<LanSection />
 								</SettingsSection>
 							)}
 						</div>

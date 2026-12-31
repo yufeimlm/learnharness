@@ -6,6 +6,15 @@
 
 export * from "./chat-handler.ts";
 export * from "./api-errors.ts";
+export {
+	LAN_PAIRING_TTL_MS, LAN_PAIRING_LOCK_MS, LAN_PAIRING_MAX_FAILURES, ensureLanPairingFile,
+	getLanPairing, rotateLanPairingCode, verifyLanPairingCode, lanStatus, lanUrls, isLanPublicPath,
+	type LanPairingRecord, type LanStatus, type PairingVerdict,
+} from "./lan-access.ts";
+export {
+	LAN_SESSION_COOKIE, lanModeEnabled, lanSessionAuthorized, lanCookieToken, lanCookieHeader,
+	rotateLanSecret, pairingRequestRefusal, apiRequestRefusal, browserHostAllowed, browserOnlyMode,
+} from "./desktop-access.ts";
 export * from "./events-stream.ts";
 export * from "./chats.ts";
 export { projectChatClientMessages, projectNativePoseMessages } from "./antigravity-pose.ts";

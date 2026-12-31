@@ -76,6 +76,7 @@ export const SIDEBAR_AUTOCLOSE = 928;
 
 // Module scope, guarded for SSR (the server has no navigator).
 const IS_ELECTRON = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron");
+const IS_ANDROID_SHELL = typeof navigator !== "undefined" && navigator.userAgent.includes("LearnHarnessAndroid");
 
 // At module scope, so saved shortcuts are in place before anything takes a key.
 if (typeof window !== "undefined") keepShortcutsAcrossLaunches(window);
@@ -156,6 +157,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			document.documentElement.classList.add("lh-electron");
 			document.documentElement.dataset.lhPlatform = window.lh?.platform ?? "";
 		}
+		if (IS_ANDROID_SHELL) document.documentElement.classList.add("lh-android");
 
 		// THE ZOOM TRUTH (owner round 7, 2026-10-05): ⌘±/⌘0 zoom the UI
 		// (Electron zoomFactor) while the native traffic lights stay
@@ -168,8 +170,10 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 		void window.lh?.getZoom?.().then(setZoomVar);
 
 		const stored = localStorage.getItem(STORAGE_KEY);
-		// Default: open (first run introduces the sidebar).
-		setOpen(stored === null ? true : stored === "1");
+		// Default: open (first run introduces the sidebar). On a phone the
+		// sidebar is an overlay and starts closed; opening it never rewrites
+		// the desktop preference saved in localStorage.
+		setOpen(IS_ANDROID_SHELL && window.innerWidth < 768 ? false : stored === null ? true : stored === "1");
 		setMounted(true);
 		return () => off?.();
 	}, []);
@@ -199,7 +203,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 			return;
 		}
 		setOpen((v) => {
-			localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
+			if (!(IS_ANDROID_SHELL && window.innerWidth < 768)) localStorage.setItem(STORAGE_KEY, v ? "0" : "1");
 			return !v;
 		});
 	}, [narrow, open]);
