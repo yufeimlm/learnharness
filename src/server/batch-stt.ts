@@ -1,5 +1,6 @@
 import {
-	DICTATION_MAX_PCM_BYTES, DICTATION_SAMPLE_RATE, batchDictationLanguageHint, isDictationEngineId, isDictationLanguage, isGroqDictationModel,
+	DICTATION_SAMPLE_RATE, batchDictationLanguageHint,
+	dictationMaxPcmBytes, isDictationEngineId, isDictationLanguage, isGroqDictationModel,
 } from "../core/dictation.ts";
 import { normalizeBaseUrl, type DictationSettings } from "../core/settings.ts";
 import { resolveSettings } from "../core/settings-resolution.ts";
@@ -33,7 +34,7 @@ function recordingConfig(request: Request): Config | undefined {
 function stillCurrent(config: Config): boolean {
 	const current = resolveSettings(readSettings()).dictation;
 	return config.engine === current.engine
-		&& (config.engine === "parakeet" || config.language === current.language)
+		&& (config.engine === "parakeet" || config.engine === "deepseek" || config.language === current.language)
 		&& (config.engine !== "groq" || config.groqModel === current.groqModel)
 		&& (config.engine !== "custom" || (config.customBaseUrl === current.customBaseUrl && config.customModel === current.customModel));
 }
@@ -127,6 +128,22 @@ function wav(pcm: Uint8Array<ArrayBuffer>): Blob {
 	return new Blob([header, pcm], { type: "audio/wav" });
 }
 
+/** DeepSeek documents no diagnostic envelope for ASR. Keep the response
+ * useful without forwarding arbitrary upstream text or headers. */
+function deepSeekTranscriptionError(status: number): string {
+	switch (status) {
+		case 400: return "DeepSeek could not recognize this audio (400). Record again with 16-bit PCM WAV audio no longer than 120 seconds.";
+		case 401:
+		case 403: return `DeepSeek rejected authentication (${status}). Check DEEPSEEK_API_KEY under Settings → Providers → DeepSeek.`;
+		case 408:
+		case 504: return `DeepSeek transcription timed out (${status}). Try a shorter recording.`;
+		case 413: return "DeepSeek rejected the audio as too large (413). DeepSeek accepts at most 8 MiB and 120 seconds per recording.";
+		case 429: return "DeepSeek transcription concurrency limit reached (429). Wait for other recordings to finish, then try again.";
+		case 503: return "DeepSeek transcription is temporarily busy (503). Try again shortly.";
+		default: return `DeepSeek transcription failed (${status}).`;
+	}
+}
+
 /** POST handler shared by the dynamic batch routes. Dependency injection is
  * limited to the transport and on-device inference for offline tests. */
 export async function batchTranscriptionPost(request: Request, engine: string, deps = { fetchFn: fetch, local: transcribeParakeet }): Promise<Response> {
@@ -139,12 +156,16 @@ export async function batchTranscriptionPost(request: Request, engine: string, d
 	if (!stillCurrent(config)) return stale();
 	if (engine === "custom" && (!config.customBaseUrl || !config.customModel)) return failure("Configure the custom transcription server and model in Settings first.", 503);
 
+	const maxPcmBytes = dictationMaxPcmBytes(engine);
 	let pcm: Uint8Array<ArrayBuffer>;
 	try {
-		pcm = await readBytes(request, DICTATION_MAX_PCM_BYTES, request.signal);
+		pcm = await readBytes(request, maxPcmBytes, request.signal);
 	} catch (error) {
 		if (request.signal.aborted) return failure("Dictation cancelled.", 499);
-		return error instanceof BodyLimitError ? failure("Recording exceeds the ten-minute limit.", 413) : failure("Could not read dictation audio.");
+		if (!(error instanceof BodyLimitError)) return failure("Could not read dictation audio.");
+		return failure(engine === "deepseek"
+			? "Recording exceeds the 120-second DeepSeek limit."
+			: "Recording exceeds the ten-minute limit.", 413);
 	}
 	const announced = request.headers.get("content-length");
 	if (!pcm.byteLength || pcm.byteLength % 2 !== 0 || (announced !== null && Number(announced) !== pcm.byteLength)) return failure("Invalid PCM audio.");
@@ -159,24 +180,32 @@ export async function batchTranscriptionPost(request: Request, engine: string, d
 			signal.throwIfAborted();
 			return response({ text });
 		}
-		const key = engine === "custom" ? customSttKey(config.customBaseUrl) : keyValue(engine === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY");
-		const label = engine === "openai" ? "OpenAI" : engine === "groq" ? "Groq" : "Custom transcription server";
+		const key = engine === "custom" ? customSttKey(config.customBaseUrl)
+			: keyValue(engine === "openai" ? "OPENAI_API_KEY" : engine === "groq" ? "GROQ_API_KEY" : "DEEPSEEK_API_KEY");
+		const label = engine === "openai" ? "OpenAI" : engine === "groq" ? "Groq" : engine === "deepseek" ? "DeepSeek" : "Custom transcription server";
 		if (engine !== "custom" && !key?.trim()) return failure(`${label} dictation needs an API key in Settings.`, 503);
 		const endpoint = engine === "openai" ? "https://api.openai.com/v1/audio/transcriptions"
 			: engine === "groq" ? "https://api.groq.com/openai/v1/audio/transcriptions"
-				: `${config.customBaseUrl}/audio/transcriptions`;
+				: engine === "deepseek" ? "https://api.deepseek.com/v1/tools/asr"
+					: `${config.customBaseUrl}/audio/transcriptions`;
 		const form = new FormData();
 		form.append("file", wav(pcm), "dictation.wav");
-		form.append("model", engine === "openai" ? "gpt-transcribe" : engine === "groq" ? config.groqModel : config.customModel);
-		form.append("response_format", "json");
-		const languageHint = batchDictationLanguageHint(config.language);
-		if (languageHint) form.append("language", languageHint);
+		if (engine !== "deepseek") {
+			form.append("model", engine === "openai" ? "gpt-transcribe" : engine === "groq" ? config.groqModel : config.customModel);
+			form.append("response_format", "json");
+			const languageHint = batchDictationLanguageHint(config.language);
+			if (languageHint) form.append("language", languageHint);
+		}
 		const upstream = await deps.fetchFn(endpoint, {
 			method: "POST", redirect: "error", cache: "no-store", signal,
 			headers: key ? { Authorization: `Bearer ${key.trim()}` } : undefined,
 			body: form,
 		});
 		if (!upstream.ok) {
+			if (engine === "deepseek") {
+				void upstream.body?.cancel().catch(() => undefined);
+				return failure(deepSeekTranscriptionError(upstream.status), 502);
+			}
 			if (engine === "openai" && [403, 404, 429].includes(upstream.status)) {
 				return failure(await openAITranscriptionError(upstream, signal), 502);
 			}

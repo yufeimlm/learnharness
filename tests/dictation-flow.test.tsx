@@ -6,6 +6,7 @@ import { finishDictation, useDictation, useDictationTarget, type Dictation } fro
 import { notifySettingsSaved } from "../components/settings-signal.ts";
 import { useDictationLanguage } from "../components/dictation-preference.ts";
 import { isDictationActive, useDictationActive } from "../components/dictation-state.ts";
+import type { NativeDictationHandlers, NativePcmBridge } from "../components/dictation-native.ts";
 import type { UserSettings } from "../src/core/index.ts";
 
 function deferred<T>() {
@@ -70,8 +71,9 @@ const globals = globalThis as Record<string, unknown>;
 let restore: (() => void) | undefined;
 let dispose: (() => Promise<void>) | undefined;
 
-async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Response>) {
+async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Response>, nativeBridge?: NativePcmBridge) {
 	const dom = parseHTML("<html><body><div id='root'></div></body></html>");
+	if (nativeBridge) (dom.window as unknown as { LearnHarnessNative?: NativePcmBridge }).LearnHarnessNative = nativeBridge;
 	const state = {
 		record: { version: 1, dictation: { language } } as UserSettings,
 		nextRead: undefined as Promise<Response> | undefined,
@@ -106,7 +108,7 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 		fetch: async (url: string, init?: RequestInit) => {
 			if (url === "/api/stt/token") return Response.json({ token: "test-token" });
 			if (url === "/api/stt/local") return Response.json({ model: { state: "ready" } });
-			if (url === "/api/keys") return Response.json({ keys: [{ id: "OPENAI_API_KEY", present: true }, { id: "GROQ_API_KEY", present: true }] });
+			if (url === "/api/keys") return Response.json({ keys: [{ id: "OPENAI_API_KEY", present: true }, { id: "GROQ_API_KEY", present: true }, { id: "DEEPSEEK_API_KEY", present: true }] });
 			if (url.startsWith("/api/stt/transcribe/")) {
 				state.uploads.push({ url, init: init! });
 				return state.batch.promise;
@@ -171,9 +173,13 @@ async function fixture(language: "pl" | "en" = "pl", delayedRead?: Promise<Respo
 	};
 }
 
-afterEach(async () => { await dispose?.(); restore?.(); dispose = undefined; restore = undefined; });
+afterEach(async () => {
+	const current = (globalThis as { window?: { LearnHarnessNative?: unknown; __lhNativeDictation?: unknown } }).window;
+	if (current) { delete current.LearnHarnessNative; delete current.__lhNativeDictation; }
+	await dispose?.(); restore?.(); dispose = undefined; restore = undefined;
+});
 
-for (const engine of ["parakeet", "custom", "openai", "groq"] as const) {
+for (const engine of ["parakeet", "custom", "openai", "groq", "deepseek"] as const) {
 	test(`${engine}: one batch, drained tail, immutable engine and original destination`, async () => {
 		const f = await fixture();
 		f.state.record.dictation = { engine, language: "pl", customBaseUrl: "http://localhost:8000/v1", customModel: "speech" };
@@ -199,6 +205,40 @@ for (const engine of ["parakeet", "custom", "openai", "groq"] as const) {
 		assert.equal(f.state.uploads.length, 1);
 	});
 }
+
+test("Android native PCM path auto-stops at DeepSeek's 120-second cap, drains, and uploads once", async () => {
+	const calls = { starts: 0, stops: 0, cancels: 0 };
+	const bridge: NativePcmBridge = {
+		startCapture() { calls.starts++; },
+		stopCapture() { calls.stops++; },
+		cancelCapture() { calls.cancels++; },
+	};
+	const f = await fixture("en", undefined, bridge);
+	f.state.record.dictation = { engine: "deepseek", language: "en" };
+	await f.mount();
+	await act(async () => { f.dictation.toggle(); });
+	assert.equal(f.dictation.phase, "connecting");
+	assert.equal(f.state.captures, 0, "native capture must not open getUserMedia");
+	const handlers = () => (window as unknown as { __lhNativeDictation?: NativeDictationHandlers }).__lhNativeDictation;
+	assert.ok(handlers());
+	await act(async () => { handlers()?.onStarted?.(); });
+	assert.equal(f.dictation.phase, "recording");
+	const pcm = new Int16Array(120 * 16000 * 2 / 2);
+	const encoded = Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength).toString("base64");
+	await act(async () => { handlers()?.onChunk?.(encoded); });
+	assert.equal(f.dictation.phase, "stopping");
+	assert.equal(calls.stops, 1, "the shared batch ceiling triggers the native stop");
+	assert.equal(f.state.uploads.length, 0, "upload waits for the drained native tail");
+	let done!: Promise<void>;
+	await act(async () => { done = f.dictation.finish(); handlers()?.onStopped?.(); });
+	assert.equal(f.state.uploads.length, 1);
+	assert.equal((f.state.uploads[0]!.init.body as Uint8Array).byteLength, 120 * 16000 * 2);
+	assert.equal(JSON.parse(decodeURIComponent(new Headers(f.state.uploads[0]!.init.headers).get("x-dictation-config")!)).engine, "deepseek");
+	await act(async () => { f.state.batch.resolve(Response.json({ text: "两分钟内容" })); await done; });
+	assert.deepEqual(f.state.appends, ["两分钟内容"]);
+	assert.equal(f.dictation.phase, "idle");
+	assert.equal(window.LearnHarnessNative, bridge);
+});
 
 test("stop flushes the live source before stopping the mic and finishes after the drained tail", async () => {
 	const f = await fixture(); await f.mount();

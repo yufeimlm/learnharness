@@ -231,6 +231,7 @@ export const settingsMoreEn = {
 	"settingsMore.dictation.engine.custom": "Custom transcription server",
 	"settingsMore.dictation.engine.openai": "OpenAI",
 	"settingsMore.dictation.engine.groq": "Groq",
+	"settingsMore.dictation.engine.deepseek": "DeepSeek (cloud)",
 	"settingsMore.dictation.unconfirmed": "Engine not confirmed",
 	"settingsMore.dictation.chooseEngine": "Choose an engine",
 	"settingsMore.dictation.engineRow": "Engine",
@@ -267,6 +268,7 @@ export const settingsMoreEn = {
 	"settingsMore.dictation.deleteKey": "Delete key",
 	"settingsMore.dictation.saveKey": "Save key",
 	"settingsMore.dictation.remoteNote": "Audio is sent to this server. Localhost refers to the machine running LearnHarness.",
+	"settingsMore.dictation.deepseekNote": "DeepSeek detects the language automatically and transcribes after you stop. Each recording is limited to 120 seconds; audio is sent to DeepSeek using your DeepSeek API key.",
 
 	// External integrations
 	"settingsMore.integration.notFound": "Not found",
@@ -631,6 +633,7 @@ export const settingsMoreZhCN = {
 	"settingsMore.dictation.engine.custom": "自定义转写服务器",
 	"settingsMore.dictation.engine.openai": "OpenAI（云端）",
 	"settingsMore.dictation.engine.groq": "Groq（云端）",
+	"settingsMore.dictation.engine.deepseek": "DeepSeek（云端）",
 	"settingsMore.dictation.unconfirmed": "引擎尚未确认",
 	"settingsMore.dictation.chooseEngine": "选择引擎",
 	"settingsMore.dictation.engineRow": "引擎",
@@ -667,6 +670,7 @@ export const settingsMoreZhCN = {
 	"settingsMore.dictation.deleteKey": "删除密钥",
 	"settingsMore.dictation.saveKey": "保存密钥",
 	"settingsMore.dictation.remoteNote": "音频会发送到此服务器。localhost 指运行 LearnHarness 的这台电脑。",
+	"settingsMore.dictation.deepseekNote": "DeepSeek 会自动检测语言，停止录音后整段转写。每次最多 120 秒，音频会使用你的 DeepSeek API 密钥发送到 DeepSeek。",
 
 	// External integrations
 	"settingsMore.integration.notFound": "未找到",

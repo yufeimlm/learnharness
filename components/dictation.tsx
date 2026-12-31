@@ -8,6 +8,7 @@ import { useI18n } from "@/lib/i18n/provider";
 import { DICTATION_SAMPLE_RATE } from "@/src/core";
 import { useDictationLanguage } from "@/components/dictation-preference";
 import { publishRecording, setDictationActive } from "@/components/dictation-state";
+import { createNativeCapture, NativeCaptureError, nativePcmBridge, type NativeCapture } from "@/components/dictation-native";
 import { dispatchFocusedPluginShortcut } from "@/components/plugin-input-focus";
 import { DICTATION_KEYLESS, DictationSetupError, DictationTransportError, startDictationSession, warmDeepgram, type DictationSession } from "@/components/dictation-engines";
 export { isDictationActive } from "@/components/dictation-state";
@@ -160,6 +161,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 
 	const controllerRef = useRef<AbortController | null>(null);
 	const sessionRef = useRef<DictationSession | null>(null);
+	const nativeCaptureRef = useRef<NativeCapture | null>(null);
 	const streamRef = useRef<MediaStream | null>(null);
 	const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
 	const workletRef = useRef<AudioWorkletNode | null>(null);
@@ -187,6 +189,9 @@ export function useDictation({ append, destination = "primary", disabled = false
 		const endGen = ++genRef.current;
 		const wasOwner = recordingOwner === owner;
 		controllerRef.current?.abort(); controllerRef.current = null;
+		const nativeCapture = nativeCaptureRef.current;
+		nativeCaptureRef.current = null;
+		nativeCapture?.cancel();
 		sessionRef.current?.cancel(); sessionRef.current = null;
 		flushRef.current?.(); flushRef.current = null;
 		captureFailureRef.current = undefined;
@@ -205,7 +210,7 @@ export function useDictation({ append, destination = "primary", disabled = false
 			appendPendingRef.current = false;
 			appendFailureRef.current = deliveryFailure && failed ? failed : null;
 			if (failed) {
-				if (failed.error instanceof DictationSetupError) setSetupRow("dictation");
+				if (failed.error instanceof DictationSetupError) setSetupRow(failed.error.row);
 				setError(failed.error instanceof Error ? failed.error.message : t("chat.dictation.failed"));
 			}
 			if (recordingOwner === owner) {
@@ -229,9 +234,26 @@ export function useDictation({ append, destination = "primary", disabled = false
 		setPhase("stopping");
 		const gen = genRef.current;
 		const session = sessionRef.current;
+		const nativeCapture = nativeCaptureRef.current;
 		const worklet = workletRef.current;
 		// A pending permission/setup with no capture graph has no audio to keep.
-		if (!session || !worklet) { cleanup(); return; }
+		if (!session || (!worklet && !nativeCapture)) { cleanup(); return; }
+		if (nativeCapture && !worklet) {
+			let finished = false;
+			const finish = (incomplete = false) => {
+				if (finished) return;
+				finished = true;
+				if (gen !== genRef.current) return;
+				// The native recorder may have stopped before acknowledging the
+				// drain. Keep the buffered audio but flag the incomplete tail.
+				if (incomplete) captureFailureRef.current = { error: new Error(t("chat.dictation.captureIncomplete")) };
+				if (nativeCaptureRef.current === nativeCapture) nativeCaptureRef.current = null;
+				session.finish();
+			};
+			void nativeCapture.stop(1500).then(() => finish(), () => finish(true));
+			return;
+		}
+		if (!worklet) { cleanup(); return; }
 		// Ask the worklet to drain its final short frame while the source is
 		// still live; stopping the track first races the flush handshake. If the
 		// acknowledgement never arrives, finish the session with the audio and
@@ -283,6 +305,31 @@ export function useDictation({ append, destination = "primary", disabled = false
 			}, error => {
 				if (gen === genRef.current) cleanup(error instanceof DictationTransportError ? error.transcript : "", { error });
 			});
+			const bridge = nativePcmBridge();
+			if (bridge) {
+				const nativeCapture = createNativeCapture(bridge, {
+					onAudio: frame => { if (gen === genRef.current) session.push(frame); },
+					onLevel: level => { if (gen === genRef.current) levelRef.current = level; },
+				}, window);
+				nativeCaptureRef.current = nativeCapture;
+				void nativeCapture.stopped.then(() => {
+					if (gen !== genRef.current || phaseRef.current !== "recording") return;
+					// The Android recorder ended itself (for example at its hard
+					// duration ceiling). Submit what it captured rather than drop it.
+					if (nativeCaptureRef.current === nativeCapture) nativeCaptureRef.current = null;
+					session.finish();
+				}, error => {
+					if (gen !== genRef.current || phaseRef.current === "stopping" || phaseRef.current === "idle") return;
+					session.cancel();
+					const message = error instanceof NativeCaptureError && error.code === "permission_denied"
+						? t("chat.dictation.microphoneDenied") : error instanceof Error ? error.message : t("chat.dictation.unavailable");
+					cleanup("", { error: new Error(message) });
+				});
+				await nativeCapture.start();
+				if (gen !== genRef.current) return;
+				session.connect();
+				return;
+			}
 			const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
 			if (gen !== genRef.current) { for (const track of stream.getTracks()) track.stop(); return; }
 			streamRef.current = stream;
@@ -311,7 +358,8 @@ export function useDictation({ append, destination = "primary", disabled = false
 				cleanup("", { error }, false);
 				return;
 			}
-			const message = error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError")
+			const message = (error instanceof DOMException && (error.name === "NotAllowedError" || error.name === "SecurityError"))
+				|| (error instanceof NativeCaptureError && error.code === "permission_denied")
 				? t("chat.dictation.microphoneDenied") : error instanceof Error ? error.message : t("chat.dictation.unavailable");
 			cleanup("", { error: new Error(message) });
 		}

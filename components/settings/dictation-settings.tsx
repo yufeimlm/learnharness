@@ -18,6 +18,7 @@ function dictationEngineLabel(id: string, t: Translate): string {
 		case "custom": return t("settingsMore.dictation.engine.custom");
 		case "openai": return t("settingsMore.dictation.engine.openai");
 		case "groq": return t("settingsMore.dictation.engine.groq");
+		case "deepseek": return t("settingsMore.dictation.engine.deepseek");
 		default: return id;
 	}
 }

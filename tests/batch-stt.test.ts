@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, beforeEach, test } from "node:test";
-import { DICTATION_MAX_PCM_BYTES } from "../src/core/dictation.ts";
+import { DEEPSEEK_ASR_MAX_PCM_BYTES, DICTATION_MAX_PCM_BYTES } from "../src/core/dictation.ts";
 import type { DictationSettings } from "../src/core/settings.ts";
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lh-batch-stt-"));
@@ -24,7 +24,7 @@ const defaults: Required<DictationSettings> = {
 	engine: "openai", language: "en", customBaseUrl: "", customModel: "", groqModel: "whisper-large-v3-turbo",
 };
 const pcm = new Uint8Array([0, 0, 1, 128, 255, 127]);
-const fakeKeys = { OPENAI_API_KEY: "fake-openai", GROQ_API_KEY: "fake-groq", unknown: { preserve: true } };
+const fakeKeys = { OPENAI_API_KEY: "fake-openai", GROQ_API_KEY: "fake-groq", DEEPSEEK_API_KEY: "fake-deepseek", unknown: { preserve: true } };
 const base = "http://localhost:8000/v1";
 const custom = { ...defaults, engine: "custom", customBaseUrl: base, customModel: "whisper" } as const;
 
@@ -130,6 +130,104 @@ for (const engine of ["openai", "groq", "custom"] as const) {
 		assert.deepEqual(await result.json(), { text: "Olá" });
 	});
 }
+
+test("DeepSeek ASR receives only the documented WAV file and bearer credential, ignoring the saved language hint", async () => {
+	const config = { ...defaults, engine: "deepseek", language: "zh-HK" } as const;
+	writeSettings({ version: 1, dictation: config });
+	let calls = 0;
+	const res = await batchTranscriptionPost(recording(config), "deepseek", deps(async (url, init) => {
+		calls++;
+		assert.equal(String(url), "https://api.deepseek.com/v1/tools/asr");
+		assert.equal(init?.method, "POST");
+		assert.equal(init?.redirect, "error");
+		assert.equal(new Headers(init?.headers).get("authorization"), "Bearer fake-deepseek");
+		assert.equal(new Headers(init?.headers).get("content-type"), null, "fetch supplies the multipart boundary");
+		const form = init?.body as FormData;
+		assert.deepEqual([...form.keys()], ["file"], "DeepSeek has no model, language, prompt or response_format fields");
+		const file = form.get("file") as File;
+		assert.equal(file.name, "dictation.wav");
+		assert.equal(file.type, "audio/wav");
+		const bytes = Buffer.from(await file.arrayBuffer());
+		assert.equal(bytes.toString("ascii", 0, 4), "RIFF");
+		assert.equal(bytes.readUInt32LE(4), 36 + pcm.length);
+		assert.equal(bytes.toString("ascii", 8, 16), "WAVEfmt ");
+		assert.equal(bytes.readUInt16LE(20), 1);
+		assert.equal(bytes.readUInt16LE(22), 1);
+		assert.equal(bytes.readUInt32LE(24), 16000);
+		assert.equal(bytes.readUInt16LE(34), 16);
+		assert.equal(bytes.readUInt32LE(40), pcm.length);
+		assert.deepEqual(bytes.subarray(44), Buffer.from(pcm));
+		return Response.json({ request_id: "req_test", text: "你好，世界", duration_ms: 1200 });
+	}));
+	assert.equal(calls, 1);
+	assert.equal(res.status, 200);
+	assert.deepEqual(await res.json(), { text: "你好，世界" });
+});
+
+test("DeepSeek enforces its own 120-second limit while other batch engines retain ten minutes", async () => {
+	const deepseek = { ...defaults, engine: "deepseek" } as const;
+	writeSettings({ version: 1, dictation: deepseek });
+	const tooLong = recording(deepseek, { headers: { "content-length": String(DEEPSEEK_ASR_MAX_PCM_BYTES + 2) } });
+	const res = await batchTranscriptionPost(tooLong, "deepseek", deps());
+	assert.equal(res.status, 413);
+	assert.deepEqual(await res.json(), { message: "Recording exceeds the 120-second DeepSeek limit." });
+	assert.ok(DEEPSEEK_ASR_MAX_PCM_BYTES < DICTATION_MAX_PCM_BYTES);
+	writeSettings({ version: 1, dictation: defaults });
+	const aboveDeepSeekLimit = recording(defaults, { body: new Uint8Array(DEEPSEEK_ASR_MAX_PCM_BYTES + 2) });
+	assert.equal((await batchTranscriptionPost(aboveDeepSeekLimit, "openai", deps(async () => Response.json({ text: "still allowed" })))).status, 200);
+});
+
+test("DeepSeek needs its own provider key and does not substitute another engine key", async () => {
+	const config = { ...defaults, engine: "deepseek" } as const;
+	writeSettings({ version: 1, dictation: config });
+	fs.writeFileSync(authFile, JSON.stringify({ OPENAI_API_KEY: "fake-openai", GROQ_API_KEY: "fake-groq" }));
+	let called = false;
+	const res = await batchTranscriptionPost(recording(config), "deepseek", deps(async () => { called = true; return Response.json({ text: "no" }); }));
+	assert.equal(called, false);
+	assert.equal(res.status, 503);
+	assert.deepEqual(await res.json(), { message: "DeepSeek dictation needs an API key in Settings." });
+});
+
+test("DeepSeek failures map to bounded actionable diagnostics without leaking upstream bodies or the key", async () => {
+	const config = { ...defaults, engine: "deepseek" } as const;
+	writeSettings({ version: 1, dictation: config });
+	const expected: Record<number, RegExp> = {
+		400: /could not recognize this audio/,
+		401: /rejected authentication.*DEEPSEEK_API_KEY/,
+		403: /rejected authentication/,
+		408: /timed out/,
+		413: /8 MiB and 120 seconds/,
+		429: /concurrency limit/,
+		503: /temporarily busy/,
+		504: /timed out/,
+		500: /transcription failed \(500\)/,
+	};
+	for (const [status, message] of Object.entries(expected)) {
+		let calls = 0;
+		const res = await batchTranscriptionPost(recording(config), "deepseek", deps(async () => {
+			calls++;
+			return new Response("private upstream details fake-deepseek", { status: Number(status) });
+		}));
+		assert.equal(res.status, 502);
+		assert.equal(calls, 1, "no automatic retry or second billed request");
+		const body = await res.json() as { message: string };
+		assert.match(body.message, message);
+		assert.match(body.message, new RegExp(String(status)));
+		assert.doesNotMatch(body.message, /private upstream|fake-deepseek/);
+	}
+});
+
+test("DeepSeek rejects malformed or non-text responses", async () => {
+	const config = { ...defaults, engine: "deepseek" } as const;
+	writeSettings({ version: 1, dictation: config });
+	for (const upstream of [Response.json({ text: 42 }), Response.json({ duration_ms: 1000 }), new Response("not-json")]) {
+		const res = await batchTranscriptionPost(recording(config), "deepseek", deps(async () => upstream));
+		assert.equal(res.status, 502);
+		const { message } = await res.json() as { message: string };
+		assert.equal(typeof message, "string");
+		assert.doesNotMatch(message, /fake-deepseek/);
+	}
+});
 
 test("keyless custom and multilingual omit authorization and language; other cloud keys cannot substitute", async () => {
 	const config = { ...custom, language: "multi" } as const;
@@ -306,8 +404,8 @@ test("custom key is bound, hidden from generic inventory, and permanently cleare
 	const put = await mutation("PUT", { baseUrl: `${base}/`, key: "secret" });
 	assert.deepEqual(await put.json(), { keyPresent: true });
 	assert.deepEqual(await getKey().json(), { keyPresent: true });
-	assert.deepEqual(authStore.authVars(), { OPENAI_API_KEY: "fake-openai", GROQ_API_KEY: "fake-groq" });
-	assert.equal((fs.statSync(authFile).mode & 0o777), 0o600);
+	assert.deepEqual(authStore.authVars(), { OPENAI_API_KEY: "fake-openai", GROQ_API_KEY: "fake-groq", DEEPSEEK_API_KEY: "fake-deepseek" });
+	if (process.platform !== "win32") assert.equal((fs.statSync(authFile).mode & 0o777), 0o600);
 	assert.deepEqual(JSON.parse(fs.readFileSync(authFile, "utf8")).unknown, { preserve: true });
 	for (const url of [`${base}/other`, base]) {
 		assert.equal((await putSettings(new Request("http://localhost/api/settings/dictation", {

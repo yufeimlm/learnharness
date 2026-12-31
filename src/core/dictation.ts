@@ -4,6 +4,7 @@ export const DICTATION_ENGINES = [
 	{ id: "custom", label: "Custom transcription server" },
 	{ id: "openai", label: "OpenAI", keyId: "OPENAI_API_KEY" },
 	{ id: "groq", label: "Groq", keyId: "GROQ_API_KEY" },
+	{ id: "deepseek", label: "DeepSeek", keyId: "DEEPSEEK_API_KEY" },
 ] as const;
 export type DictationEngineId = (typeof DICTATION_ENGINES)[number]["id"];
 export function isDictationEngineId(value: unknown): value is DictationEngineId {
@@ -17,6 +18,15 @@ export function isGroqDictationModel(value: unknown): value is GroqDictationMode
 export const DICTATION_SAMPLE_RATE = 16000;
 /** Batch engines buffer at most ten minutes of mono s16le audio. */
 export const DICTATION_MAX_PCM_BYTES = 10 * 60 * DICTATION_SAMPLE_RATE * 2;
+/** DeepSeek ASR accepts at most 120 seconds per whole-file request. */
+export const DEEPSEEK_ASR_MAX_SECONDS = 120;
+export const DEEPSEEK_ASR_MAX_PCM_BYTES = DEEPSEEK_ASR_MAX_SECONDS * DICTATION_SAMPLE_RATE * 2;
+
+/** The capture ceiling for a batch engine. DeepSeek's documented limit is
+ * shorter than the shared ten-minute batch ceiling. */
+export function dictationMaxPcmBytes(engine: DictationEngineId): number {
+	return engine === "deepseek" ? DEEPSEEK_ASR_MAX_PCM_BYTES : DICTATION_MAX_PCM_BYTES;
+}
 
 /** Preserve configured legacy Deepgram setups without picking a cloud
  * engine for a new learner. Other API keys never select dictation. */

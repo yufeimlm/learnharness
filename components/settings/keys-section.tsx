@@ -684,11 +684,11 @@ export function KeysSection({
 					onToggle={() => toggleDictationEditor(CUSTOM_DICTATION_ROW)} onFold={() => foldDictationEditor(CUSTOM_DICTATION_ROW)} />
 				{engine === "parakeet" ? <ParakeetDictationSettings /> : engine != null && <>
 					{engine === "groq" && <GroqDictationModelSetting />}
-					<DictationLanguageSetting />
+					{engine === "deepseek" ? <p data-testid="dictation-deepseek-note" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">{t("settingsMore.dictation.deepseekNote")}</p> : <DictationLanguageSetting />}
 					{engine === "deepgram" && <p data-testid="dictation-setup-hint" className="px-1 text-[11px] leading-relaxed text-muted-foreground/70">
 						{deepgramHint[0]}<a href="https://console.deepgram.com/" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-foreground">{t("settings.keys.dictation.deepgramKey")}</a>{deepgramHint[1]}
 					</p>}
-					{(engine === "openai" || engine === "groq") && <p className="text-[11px] text-muted-foreground/70">{t("settings.keys.dictation.audioSent", { provider: engine === "openai" ? "OpenAI" : "Groq" })}</p>}
+					{(engine === "openai" || engine === "groq" || engine === "deepseek") && <p className="text-[11px] text-muted-foreground/70">{t("settings.keys.dictation.audioSent", { provider: engine === "openai" ? "OpenAI" : engine === "groq" ? "Groq" : "DeepSeek" })}</p>}
 				</>}
 			</SettingsGroup>
 			<SettingsGroup label={t("settings.keys.search")} testid="group-search">

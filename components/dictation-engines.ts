@@ -1,6 +1,6 @@
 "use client";
 
-import { deepgramListenUrl, DICTATION_MAX_PCM_BYTES, DICTATION_ENGINES } from "@/src/core";
+import { deepgramListenUrl, dictationMaxPcmBytes, DICTATION_ENGINES } from "@/src/core";
 import { createTranslator, type Translate } from "@/lib/i18n";
 import type { DictationRunConfig } from "./dictation-preference";
 
@@ -160,15 +160,16 @@ function batchSession(config: DictationRunConfig, events: SessionEvents, t: Tran
 	let bytes = 0;
 	let finishing = false;
 	const label = DICTATION_ENGINES.find(engine => engine.id === config.engine)!.label;
+	const maxBytes = dictationMaxPcmBytes(config.engine);
 	return {
 		result: done.result,
 		connect: events.ready,
 		push(frame) {
 			if (finishing || controller.signal.aborted) return;
-			const remaining = DICTATION_MAX_PCM_BYTES - bytes;
+			const remaining = maxBytes - bytes;
 			if (frame.byteLength > remaining) frame = frame.slice(0, remaining / 2);
 			if (frame.length) { frames.push(frame); bytes += frame.byteLength; }
-			if (bytes >= DICTATION_MAX_PCM_BYTES) events.limit();
+			if (bytes >= maxBytes) events.limit();
 		},
 		finish() {
 			if (finishing || controller.signal.aborted) return;
@@ -212,11 +213,17 @@ export async function startDictationSession(config: DictationRunConfig, events: 
 	} else if (config.engine === "custom") {
 		if (!config.customBaseUrl || !config.customModel) throw new DictationSetupError(t("chat.dictation.setupServer"), "dictation");
 	} else {
-		const keyId = config.engine === "openai" ? "OPENAI_API_KEY" : "GROQ_API_KEY";
+		const keyId = config.engine === "openai" ? "OPENAI_API_KEY"
+			: config.engine === "groq" ? "GROQ_API_KEY" : "DEEPSEEK_API_KEY";
 		const response = await fetch("/api/keys", { signal });
 		const body = await response.json() as { keys?: { id: string; present: boolean }[] };
 		if (!response.ok || !Array.isArray(body.keys)) throw new Error(t("chat.dictation.checkCredentials"));
-		if (!body.keys.some(key => key.id === keyId && key.present)) throw new DictationSetupError(t(config.engine === "openai" ? "chat.dictation.needsOpenAIKey" : "chat.dictation.needsGroqKey"), "dictation");
+		if (!body.keys.some(key => key.id === keyId && key.present)) {
+			const key = config.engine === "openai" ? "chat.dictation.needsOpenAIKey" as const
+				: config.engine === "groq" ? "chat.dictation.needsGroqKey" as const : "chat.dictation.needsDeepSeekKey" as const;
+			const row = config.engine === "deepseek" ? "DEEPSEEK_API_KEY" : "dictation";
+			throw new DictationSetupError(t(key), row);
+		}
 	}
 	return batchSession(config, events, t);
 }
